@@ -54,3 +54,10 @@
     - name: Install Rust's toolchain again where it was set aside
       ansible.builtin.import_tasks: ../roles/cloud_parity/tasks/rust-toolchain.yml
       tags: rust_toolchain
+
+    - name: Create the container environments' checkouts folders
+      ansible.builtin.import_tasks: ../roles/workspace/tasks/container-checkouts.yml
+      vars:
+        env_nucleus: "{{ agent_home }}/workspace-{{ env.name }}"
+        nucarium_container_checkouts: .worktrees/.checkouts
+      tags: container_checkouts

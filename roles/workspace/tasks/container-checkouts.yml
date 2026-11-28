@@ -1,0 +1,39 @@
+---
+# Sandboxed commands on the host may not read it (the claude role), and the
+# sandbox holds a folder only if it is there when a session starts: in place
+# of a missing one it would put a stand-in, in the way of the container's
+# nucleate, which would otherwise make it itself. Private to the agent user,
+# as nucleate makes it.
+#
+# .worktrees is the container's to write, so a link may stand in its place.
+# It goes first, and the folder is made without following one, so that the
+# run never changes or makes anything where a link points.
+- name: Look at the folder each one's nucleate checks new worktrees out in
+  ansible.builtin.stat:
+    path: "{{ env_nucleus }}/{{ nucarium_container_checkouts }}"
+    follow: false
+    get_checksum: false
+  loop: "{{ workspace_container_envs }}"
+  loop_control:
+    loop_var: env
+    label: "{{ env.name }}"
+  register: workspace_container_checkouts
+
+- name: Remove a link in the place of one
+  ansible.builtin.file:
+    path: "{{ item.stat.path }}"
+    state: absent
+  loop: "{{ workspace_container_checkouts.results | selectattr('stat.islnk', 'defined') | selectattr('stat.islnk') | list }}"
+  loop_control:
+    label: "{{ item.env.name }}"
+
+- name: Create the folder each one's nucleate checks new worktrees out in
+  ansible.builtin.file:
+    path: "{{ env_nucleus }}/{{ nucarium_container_checkouts }}"
+    state: directory
+    mode: "0700"
+    follow: false
+  loop: "{{ workspace_container_envs }}"
+  loop_control:
+    loop_var: env
+    label: "{{ env.name }}"
