@@ -27,12 +27,15 @@
 # Otherwise writes <file>, which the unit reads for the container's command
 # line: a read-only mount, on top of the nucleus the container writes, of
 # each bare repository's hooks folder, so that nothing in the container
-# plants a hook a git run on the host might run. A repository added while
-# the container runs has writable hooks until its next start. Only a folder
-# whose name a repository can have is mounted, and only when neither it nor
-# its hooks folder is a link: anything else would let a session choose what
-# the next container mounts. The check comes a moment before podman mounts
-# it, a window in which a link could still be put in its place.
+# plants a hook a git run on the host might run. The repository's folder,
+# and its owner's folder, are each a mount of their own too, writable, so
+# that neither can be renamed aside, read-only hooks and all, and replaced.
+# A repository added while the container runs has writable hooks until its
+# next start. Only a folder whose name a repository can have is mounted,
+# and only when neither it, its owner's folder nor its hooks folder is a
+# link: anything else would let a session choose what the next container
+# mounts. The check comes a moment before podman mounts it, a window in
+# which a link could still be put in its place.
 set -euo pipefail
 
 name="${1:?usage: agent-env-start <name> <nucleus> <file>}"
@@ -106,6 +109,7 @@ repos_real=$(realpath "$nucleus/.repos")
 # with no GitHub owner), from nucleate 0.12.0, and at .repos/<name>.git
 # before it.
 volumes=()
+owners=()
 for repo in "$nucleus"/.repos/*.git "$nucleus"/.repos/*/*.git; do
   [ -e "$repo" ] || continue
   rel=${repo#"$nucleus/.repos/"}
@@ -115,7 +119,12 @@ for repo in "$nucleus"/.repos/*.git "$nucleus"/.repos/*/*.git; do
     echo "agent-env-start: not mounting $hooks read-only: not a repository's own hooks folder" >&2
     continue
   fi
-  volumes+=("--volume=$hooks:$hooks:ro")
+  owner=${repo%/*}
+  if [ "$owner" != "$nucleus/.repos" ] && [[ " ${owners[*]} " != *" $owner "* ]]; then
+    owners+=("$owner")
+    volumes+=("--volume=$owner:$owner")
+  fi
+  volumes+=("--volume=$repo:$repo" "--volume=$hooks:$hooks:ro")
 done
 
 tmp=$(mktemp "$out.XXXXXX")

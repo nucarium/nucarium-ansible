@@ -71,20 +71,41 @@ class AgentEnvStart(unittest.TestCase):
     def test_lists_the_hooks_of_each_repository(self):
         done = self.run_start()
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        repo = self.path(".repos/web.git")
         hooks = self.path(".repos/web.git/hooks")
         with open(self.out) as f:
-            self.assertEqual(f.read(), f"NUCARIUM_HOOK_VOLUMES=--volume={hooks}:{hooks}:ro\n")
+            self.assertEqual(f.read(), f"NUCARIUM_HOOK_VOLUMES=--volume={repo}:{repo} --volume={hooks}:{hooks}:ro\n")
 
     def test_lists_the_hooks_of_a_repository_in_an_owner_folder(self):
         os.makedirs(self.path(".repos/octo/api.git/hooks"))
+        os.makedirs(self.path(".repos/octo/cli.git/hooks"))
         os.makedirs(self.path(".repos/_/tool.git/hooks"))
         done = self.run_start()
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         with open(self.out) as f:
-            listed = f.read()
-        for name in (".repos/web.git/hooks", ".repos/octo/api.git/hooks", ".repos/_/tool.git/hooks"):
-            hooks = self.path(name)
+            listed = f.read().removeprefix("NUCARIUM_HOOK_VOLUMES=").split()
+        for name in (".repos/web.git", ".repos/octo/api.git", ".repos/octo/cli.git", ".repos/_/tool.git"):
+            hooks = self.path(name + "/hooks")
             self.assertIn(f"--volume={hooks}:{hooks}:ro", listed)
+
+    def test_mounts_each_repository_and_owner_folder_on_its_own(self):
+        # A folder that holds a mount can be renamed, and the mount goes
+        # with it; a mount itself cannot. So the folders above each
+        # read-only hooks folder, up to .repos (a mount of the unit's
+        # own), are mounts too.
+        os.makedirs(self.path(".repos/octo/api.git/hooks"))
+        os.makedirs(self.path(".repos/octo/cli.git/hooks"))
+        done = self.run_start()
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        with open(self.out) as f:
+            listed = f.read().removeprefix("NUCARIUM_HOOK_VOLUMES=").split()
+        for name in (".repos/web.git", ".repos/octo/api.git", ".repos/octo/cli.git"):
+            repo = self.path(name)
+            self.assertIn(f"--volume={repo}:{repo}", listed)
+        owner = self.path(".repos/octo")
+        self.assertEqual(listed.count(f"--volume={owner}:{owner}"), 1)
+        repos = self.path(".repos")
+        self.assertNotIn(f"--volume={repos}:{repos}", listed)
 
     def test_skips_an_owner_folder_that_is_a_link(self):
         elsewhere = os.path.join(self.tmp.name, "elsewhere")
