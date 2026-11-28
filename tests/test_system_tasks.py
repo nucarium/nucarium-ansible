@@ -139,6 +139,13 @@ class SystemTasks(unittest.TestCase):
         self.assertNotEqual(run.returncode, 0)
         self.assertIn("Secure Boot is not on", run.stdout)
 
+    def test_tpm_stops_when_shim_does_not_check_signatures(self):
+        self.stub("mokutil", "#!/bin/sh\nprintf 'SecureBoot enabled\\nSecureBoot validation is disabled in shim\\n'\n")
+        run = self.tpm(secrets={"grub_password": "x"})
+        self.assertNotEqual(run.returncode, 0)
+        self.assertIn("SecureBoot validation is disabled in shim", run.stdout)
+        self.assertIn("mokutil --enable-validation", run.stdout)
+
     def test_tpm_stops_without_a_boot_menu_password(self):
         self.mokutil("SecureBoot enabled")
         for secrets in ({}, {"grub_password": ""}):

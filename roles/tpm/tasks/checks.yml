@@ -42,3 +42,16 @@
       and the TPM unlock depends on it. Turn Secure Boot on in the firmware
       settings and run the playbook again.
     quiet: true
+
+# mokutil prints this second line when shim was told to boot unsigned
+# loaders and kernels (mokutil --disable-validation). PCR 7 would then seal
+# the key to a boot chain that checks nothing.
+- name: Stop when shim does not check signatures
+  ansible.builtin.assert:
+    that:
+      - "'SecureBoot validation is disabled in shim' not in tpm_sb_state.stdout_lines | map('trim') | list"
+    fail_msg: >-
+      mokutil says "SecureBoot validation is disabled in shim". Run
+      sudo mokutil --enable-validation, confirm it at the blue screen on the
+      next boot, and run the playbook again.
+    quiet: true
