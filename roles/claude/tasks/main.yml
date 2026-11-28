@@ -23,13 +23,50 @@
   become: true
   become_user: "{{ agent_user }}"
   block:
+    - name: Look for Claude Code
+      ansible.builtin.stat:
+        path: "{{ agent_home }}/.local/bin/claude"
+      register: claude_code_installed
+
+    # What Claude Code's install script does, at a pinned release and with
+    # nothing piped to a shell: the release's manifest gives the checksum,
+    # and the downloaded release installs itself.
     - name: Install Claude Code
-      ansible.builtin.shell: |
-        set -o pipefail
-        curl -fsSL https://claude.ai/install.sh | bash
-      args:
-        executable: /bin/bash
-        creates: "{{ agent_home }}/.local/bin/claude"
+      when: not claude_code_installed.stat.exists
+      vars:
+        claude_code_release: "{{ claude_code_releases }}/{{ claude_code_version }}"
+        claude_code_download: "{{ agent_home }}/.claude/downloads/claude-{{ claude_code_version }}-{{ nucarium_arch.claude }}"
+      block:
+        - name: Read the release's manifest
+          ansible.builtin.uri:
+            url: "{{ claude_code_release }}/manifest.json"
+            return_content: true
+          register: claude_code_manifest
+          check_mode: false
+
+        - name: Create the download folder
+          ansible.builtin.file:
+            path: "{{ agent_home }}/.claude/downloads"
+            state: directory
+            mode: "0700"
+
+        - name: Download Claude Code
+          ansible.builtin.get_url:
+            url: "{{ claude_code_release }}/{{ nucarium_arch.claude }}/claude"
+            dest: "{{ claude_code_download }}"
+            checksum: sha256:{{ (claude_code_manifest.content | from_json).platforms[nucarium_arch.claude].checksum }}
+            mode: "0700"
+
+        - name: Let the release install itself
+          ansible.builtin.command:
+            argv: ["{{ claude_code_download }}", install, "{{ claude_code_version }}"]
+            creates: "{{ agent_home }}/.local/bin/claude"
+
+      always:
+        - name: Remove the download
+          ansible.builtin.file:
+            path: "{{ claude_code_download }}"
+            state: absent
 
     - name: Create the first login's configuration folder
       ansible.builtin.file:

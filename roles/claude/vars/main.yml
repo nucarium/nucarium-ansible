@@ -1,4 +1,13 @@
 ---
+# The Claude Code release a box installs first, from Claude Code's own
+# release host. The download is checked against the SHA-256 that release's
+# manifest gives for the box's platform, and the release then installs
+# itself. After that Claude Code updates itself on the stable channel
+# (settings.json.j2), checking each release's signed manifest. 2.1.311 is a
+# stable-channel release, built 2026-10-26.
+claude_code_version: "2.1.311"
+claude_code_releases: https://downloads.claude.ai/claude-code-releases
+
 # nucleated's hook entry point, registered as `nucleated hooks print --env
 # <name>` prints it. It writes an allowlist of fields to a local spool, prints
 # nothing and exits 0 within two seconds whatever happens, so it can never

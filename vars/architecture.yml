@@ -12,17 +12,20 @@ nucarium_machine: "{{ ansible_facts.architecture }}"
 #   node    nodejs.org's archives.
 #   chrome  Chrome for Testing's platform, and its archive's folder.
 #   target  The build of nucleate and nucleated (the workspace role).
+#   claude  Claude Code's platform, in its release manifest (the claude role).
 nucarium_architectures:
   x86_64:
     deb: amd64
     node: x64
     chrome: linux64
     target: x86_64-unknown-linux-musl
+    claude: linux-x64
   aarch64:
     deb: arm64
     node: arm64
     chrome: linux-arm64
     target: aarch64-unknown-linux-musl
+    claude: linux-arm64
 
 # This box's entry, once facts are gathered.
 nucarium_arch: "{{ nucarium_architectures[nucarium_machine] }}"
