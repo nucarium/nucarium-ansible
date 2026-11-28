@@ -1,0 +1,23 @@
+---
+# Rust's toolchain again where rustup is there and its toolchains are not, as
+# after the toolchain role sets ~/.rustup aside (set-aside.yml there): the
+# stable toolchain with the default profile, as rustup-init installs it, by
+# the rustup already in ~/.cargo/bin, which checks what it downloads.
+- name: Look for rustup and its toolchains
+  ansible.builtin.stat:
+    path: "{{ agent_home }}/{{ item }}"
+    get_checksum: false
+  loop:
+    - .cargo/bin/rustup
+    - .rustup/settings.toml
+  register: cloud_parity_rustup
+
+- name: Install the stable toolchain again
+  ansible.builtin.command: "{{ agent_home }}/.cargo/bin/rustup {{ item }}"
+  loop:
+    - toolchain install stable --profile default
+    - default stable
+  when:
+    - cloud_parity_rustup.results[0].stat.exists
+    - not cloud_parity_rustup.results[1].stat.exists
+  changed_when: true

@@ -41,3 +41,11 @@
     - name: Check the TPM bindings the disk already has
       ansible.builtin.import_tasks: ../roles/tpm/tasks/bindings.yml
       tags: tpm_bindings
+
+    - name: Set aside the tool folders sessions could write before
+      ansible.builtin.import_tasks: ../roles/toolchain/tasks/set-aside.yml
+      tags: set_aside
+
+    - name: Install Rust's toolchain again where it was set aside
+      ansible.builtin.import_tasks: ../roles/cloud_parity/tasks/rust-toolchain.yml
+      tags: rust_toolchain

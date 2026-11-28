@@ -96,6 +96,9 @@
     PATH: "{{ agent_home }}/.local/bin:{{ agent_home }}/.local/share/fnm/aliases/default/bin:/usr/local/go/bin:/usr/local/bin:/usr/bin:/bin"
     COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
   block:
+    - name: Set aside the tool folders sessions could write before
+      ansible.builtin.import_tasks: set-aside.yml
+
     # The release's own archive, checked against its pinned SHA-256, where
     # fnm's install script would put it, and nothing else of that script:
     # it edits no shell setup.

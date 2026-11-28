@@ -165,6 +165,9 @@
             path: "{{ cloud_parity_rustup_init }}"
             state: absent
 
+    - name: Install Rust's toolchain again where it was set aside
+      ansible.builtin.import_tasks: rust-toolchain.yml
+
 # Chrome for Testing at /usr/bin/google-chrome, which CHROME_PATH and
 # PUPPETEER_EXECUTABLE_PATH name, as in a cloud session.
 - name: Install Chrome for Testing

@@ -1,0 +1,88 @@
+---
+# Earlier recipes let sandboxed commands write these folders, and programs
+# outside the sandbox run code from them (vars/sandbox.yml): npx's packages,
+# Corepack's pnpm, the caches of Go's builds, pip, uv and Poetry, Go's and
+# Cargo's modules, rustup's toolchains, and Maven's and Gradle's plugins,
+# settings, init scripts and distributions. Once, on the first run of a
+# recipe that keeps them read-only, each is moved into a folder of its own
+# in ~/.local/share/nucarium/set-aside, where nothing runs it, so that
+# nothing a session left in one runs outside the sandbox. The tools make
+# them again as they need them, and the cloud_parity role installs Rust's
+# toolchain again. A link in the place of one is moved, not followed.
+- name: Set aside the tool folders sessions could write
+  vars:
+    toolchain_set_aside_record: "{{ agent_home }}/.local/share/nucarium/tool-folders-set-aside"
+    toolchain_set_aside_dirs:
+      - .npm
+      - .cache/node
+      - .cache/go-build
+      - .cache/pip
+      - .cache/uv
+      - .cache/pypoetry
+      - go/pkg
+      - .cargo/registry
+      - .cargo/git
+      - .rustup
+      - .m2
+      - .gradle
+  block:
+    - name: Look for the record that they were set aside
+      ansible.builtin.stat:
+        path: "{{ toolchain_set_aside_record }}"
+        get_checksum: false
+      register: toolchain_set_aside
+
+    - name: Look for each of them
+      ansible.builtin.stat:
+        path: "{{ agent_home }}/{{ item }}"
+        get_checksum: false
+      loop: "{{ toolchain_set_aside_dirs }}"
+      register: toolchain_set_aside_found
+      when: not toolchain_set_aside.stat.exists
+
+    - name: Move them
+      when:
+        - not toolchain_set_aside.stat.exists
+        - toolchain_set_aside_found.results | selectattr('stat', 'defined') | selectattr('stat.exists') | list | length > 0
+      block:
+        - name: Name the folder they go to
+          ansible.builtin.set_fact:
+            toolchain_set_aside_dir: "{{ agent_home }}/.local/share/nucarium/set-aside/{{ now(utc=true, fmt='%Y%m%dT%H%M%SZ') }}"
+
+        - name: Create it
+          ansible.builtin.file:
+            path: "{{ toolchain_set_aside_dir }}"
+            state: directory
+            mode: "0700"
+
+        - name: Move each one there
+          ansible.builtin.command:
+            argv:
+              - mv
+              - "--"
+              - "{{ agent_home }}/{{ item.item }}"
+              - "{{ toolchain_set_aside_dir }}/{{ item.item | replace('/', '_') }}"
+          loop: "{{ toolchain_set_aside_found.results | selectattr('stat.exists') | list }}"
+          loop_control:
+            label: "{{ item.item }}"
+          changed_when: true
+
+        - name: Say where they are
+          ansible.builtin.debug:
+            msg: >-
+              Moved {{ toolchain_set_aside_found.results | selectattr('stat.exists') | map(attribute='item') | join(', ') }}
+              to {{ toolchain_set_aside_dir }}.
+
+    - name: Create the folder the record is in
+      ansible.builtin.file:
+        path: "{{ toolchain_set_aside_record | dirname }}"
+        state: directory
+        mode: "0755"
+      when: not toolchain_set_aside.stat.exists
+
+    - name: Record that they were set aside
+      ansible.builtin.copy:
+        content: "Set aside once; see roles/toolchain/tasks/set-aside.yml.\n"
+        dest: "{{ toolchain_set_aside_record }}"
+        mode: "0644"
+      when: not toolchain_set_aside.stat.exists
