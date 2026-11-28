@@ -8,8 +8,10 @@ tests/system-tasks.yml on the workstation with a home of its own:
   settings are (the claude role, after the toolchain role in site.yml), and
   only in a run that set them aside. Until then each run sets them aside
   again; after it, runs move nothing, so what the tools make again stays.
-- While an agent server runs on the host, the run stops before moving
-  anything: its sessions keep the sandbox settings they started with.
+- While an agent server runs on the host, or a claude the agent user
+  started there by hand, the run stops before moving anything: a session
+  keeps the sandbox settings it started with. Sessions in a container
+  environment's container, and other users' processes, do not stop it.
 - Where rustup is there and its toolchains are not, the stable toolchain is
   installed again, by that rustup.
 """
@@ -52,6 +54,9 @@ class SetAside(unittest.TestCase):
                 "exit 0\n"
             )
         os.chmod(systemctl, stat.S_IRWXU)
+        # The processes the run finds, as /proc shows them.
+        self.proc = os.path.join(self.tmp.name, "proc")
+        os.makedirs(self.proc)
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -67,6 +72,7 @@ class SetAside(unittest.TestCase):
         extra = {
             "stub_bin": self.bin, "agent_home": self.home, "agent_uid": "1000",
             "toolchain_set_aside_runtime_dir": self.runtime,
+            "toolchain_set_aside_proc": self.proc,
         }
         done = subprocess.run(
             ["ansible-playbook", "-i", "localhost,", PLAYBOOK, "--tags", tag, "-e", json.dumps(extra)],
@@ -165,6 +171,61 @@ class SetAside(unittest.TestCase):
         os.remove(self.units)
         self.play(BOTH)
         self.assertFalse(os.path.lexists(os.path.join(self.home, ".rustup")))
+
+    def process(self, pid, cgroup, uid="1000", comm="claude", argv=("claude", "--resume")):
+        d = os.path.join(self.proc, str(pid))
+        os.makedirs(d)
+        with open(os.path.join(d, "comm"), "w") as f:
+            f.write(comm + "\n")
+        with open(os.path.join(d, "cmdline"), "w") as f:
+            f.write("\0".join(argv) + "\0")
+        with open(os.path.join(d, "status"), "w") as f:
+            f.write(f"Name:\t{comm}\nUid:\t{uid}\t{uid}\t{uid}\t{uid}\nGid:\t{uid}\t{uid}\t{uid}\t{uid}\n")
+        with open(os.path.join(d, "cgroup"), "w") as f:
+            f.write(f"0::{cgroup}\n")
+
+    def test_stops_while_a_session_started_by_hand_runs_on_the_host(self):
+        planted = self.write(".rustup/toolchains/stable/bin/cargo")
+        self.process(4242, "/user.slice/user-1000.slice/session-3.scope")
+        done = self.play(BOTH, ok=False)
+        self.assertIn("4242", done.stdout + done.stderr)
+        self.assertTrue(os.path.isfile(planted))
+        self.assertFalse(os.path.exists(self.set_aside))
+        self.assertFalse(os.path.exists(os.path.join(self.home, RECORD)))
+
+    def test_knows_claude_by_the_program_it_was_started_as(self):
+        self.write(".m2/settings.xml")
+        self.process(4243, "/user.slice/user-1000.slice/user@1000.service/app.slice/tmux-spawn-1.scope",
+                     comm="2.1.331", argv=("/home/agent/.local/bin/claude",))
+        done = self.play(BOTH, ok=False)
+        self.assertIn("4243", done.stdout + done.stderr)
+        self.assertTrue(os.path.isdir(os.path.join(self.home, ".m2")))
+
+    def test_names_the_agent_server_a_session_runs_in(self):
+        self.write(".m2/settings.xml")
+        os.remove(os.path.join(self.runtime, "bus"))
+        self.process(4244, "/user.slice/user-1000.slice/user@1000.service/agents.slice/agent-server@main.service")
+        done = self.play(BOTH, ok=False)
+        self.assertIn("agent-server@main.service", done.stdout + done.stderr)
+        self.assertTrue(os.path.isdir(os.path.join(self.home, ".m2")))
+
+    def test_goes_on_past_sessions_in_containers_and_other_users_processes(self):
+        self.write(".m2/settings.xml")
+        self.process(5001, "/user.slice/user-1000.slice/user@1000.service/app.slice/agent-env-closed.service/libpod-payload-0123abcd")
+        self.process(5002, "/user.slice/user-1001.slice/session-9.scope", uid="1001")
+        self.process(5003, "/user.slice/user-1000.slice/session-3.scope", comm="bash", argv=("bash",))
+        self.play(BOTH)
+        self.assertFalse(os.path.lexists(os.path.join(self.home, ".m2")))
+
+    def test_asks_a_user_manager_reached_through_its_private_socket(self):
+        os.remove(os.path.join(self.runtime, "bus"))
+        os.makedirs(os.path.join(self.runtime, "systemd"))
+        with open(os.path.join(self.runtime, "systemd", "private"), "w"):
+            pass
+        with open(self.units, "w") as f:
+            f.write("agent-server@main.service loaded activating start Agent server main\n")
+        done = self.play(BOTH, ok=False)
+        self.assertIn("agent-server@main.service", done.stdout + done.stderr)
 
     def test_asks_no_user_manager_that_is_not_running(self):
         self.write(".m2/settings.xml")

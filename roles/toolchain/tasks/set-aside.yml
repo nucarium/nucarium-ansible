@@ -12,13 +12,17 @@
 #
 # A session keeps the sandbox settings it started with, and the claude role
 # writes the new ones later in the run. So the run stops here while an agent
-# server runs on the host, and the record that they were set aside is
-# written only after the new settings are (tasks/tool-folders-record.yml,
-# from the claude role); until then every run sets them aside again.
+# server runs on the host, or a claude the agent user started there by hand,
+# and the record that they were set aside is written only after the new
+# settings are (tasks/tool-folders-record.yml, from the claude role); until
+# then every run sets them aside again. Sessions in a container
+# environment's container (agent-env-<name>.service) run as the agent user
+# too, but they have their own tool folders and never had these.
 - name: Set aside the tool folders sessions could write
   vars:
     toolchain_set_aside_record: "{{ agent_home }}/{{ tool_folders_record }}"
     toolchain_set_aside_runtime_dir: /run/user/{{ agent_uid }}
+    toolchain_set_aside_proc: /proc
     toolchain_set_aside_dirs:
       - .npm
       - .cache/node
@@ -39,11 +43,13 @@
         get_checksum: false
       register: toolchain_set_aside
 
-    # With no user manager running there is no bus, and no agent server.
+    # With no user manager running there is neither its bus nor its private
+    # socket, and no agent server.
     - name: Look for the agent user's user manager
       ansible.builtin.stat:
-        path: "{{ toolchain_set_aside_runtime_dir }}/bus"
+        path: "{{ toolchain_set_aside_runtime_dir }}/{{ item }}"
         get_checksum: false
+      loop: [bus, systemd/private]
       register: toolchain_set_aside_bus
       when: not toolchain_set_aside.stat.exists
 
@@ -64,20 +70,55 @@
       changed_when: false
       when:
         - not toolchain_set_aside.stat.exists
-        - toolchain_set_aside_bus.stat.exists
+        - toolchain_set_aside_bus.results | selectattr('stat', 'defined') | selectattr('stat.exists') | list | length > 0
 
-    - name: Stop while an agent server runs
+    # Each claude the agent user runs on the host, by its program's name or
+    # the one it was started as, with the agent server it runs in, if any:
+    # "<pid> <unit>", or "<pid> -" for one started by hand.
+    - name: List the agent user's claude processes on the host
+      ansible.builtin.command:
+        argv:
+          - sh
+          - -c
+          - |
+            cd "$2" 2> /dev/null || exit 0
+            for pid in [0-9]*; do
+              [ -d "$pid" ] || continue
+              uid=$(awk '$1 == "Uid:" { print $2; exit }' "$pid/status" 2> /dev/null) || continue
+              [ "$uid" = "$1" ] || continue
+              name=$(cat "$pid/comm" 2> /dev/null) || continue
+              argv0=$(tr '\0' '\n' < "$pid/cmdline" 2> /dev/null | head -n 1)
+              [ "$name" = claude ] || [ "${argv0##*/}" = claude ] || continue
+              cgroup=$(cat "$pid/cgroup" 2> /dev/null) || continue
+              case "$cgroup" in */agent-env-*.service*) continue ;; esac
+              unit=$(printf '%s\n' "$cgroup" | grep -o 'agent-server@[^/]*\.service' | head -n 1)
+              echo "$pid ${unit:--}"
+            done
+          - sh
+          - "{{ agent_uid }}"
+          - "{{ toolchain_set_aside_proc }}"
+      register: toolchain_set_aside_claude
+      check_mode: false
+      changed_when: false
+      when: not toolchain_set_aside.stat.exists
+
+    - name: Stop while an agent server or a claude runs on the host
       vars:
-        toolchain_set_aside_running: "{{ toolchain_set_aside_servers.stdout_lines | default([]) | map('split') | map('first') | list }}"
+        toolchain_set_aside_found_claude: "{{ toolchain_set_aside_claude.stdout_lines | default([]) | map('split') | list }}"
+        toolchain_set_aside_running: >-
+          {{ (toolchain_set_aside_servers.stdout_lines | default([]) | map('split') | map('first') | list
+              + toolchain_set_aside_found_claude | map('last') | reject('equalto', '-') | list) | unique }}
+        toolchain_set_aside_by_hand: "{{ toolchain_set_aside_found_claude | selectattr('1', 'equalto', '-') | map('first') | list }}"
       ansible.builtin.fail:
         msg: >-
-          Stop the agent servers on the host before this run, as {{ agent_user | default('the agent user') }}:
+          {% if toolchain_set_aside_running %}Stop the agent servers on the host before this run, as {{ agent_user | default('the agent user') }}:
           systemctl --user stop {{ toolchain_set_aside_running | join(' ') }}.
-          End any claude session started by hand too. Then run the playbook
-          again, and start them after it.
+          {% endif %}{% if toolchain_set_aside_by_hand %}End the claude sessions {{ agent_user | default('the agent user') }} started by hand on the host:
+          {{ 'processes' if toolchain_set_aside_by_hand | length > 1 else 'process' }} {{ toolchain_set_aside_by_hand | join(', ') }}.
+          {% endif %}Then run the playbook again, and start them after it.
       when:
         - not toolchain_set_aside.stat.exists
-        - toolchain_set_aside_running | length > 0
+        - toolchain_set_aside_running | length > 0 or toolchain_set_aside_by_hand | length > 0
 
     - name: Look for each of them
       ansible.builtin.stat:
