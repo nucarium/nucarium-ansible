@@ -54,29 +54,21 @@
     checksum: sha256:{{ cloud_parity_yq_sha256[nucarium_arch.deb] }}
     mode: "0755"
 
-# Node beside the agent user's own: /opt/node22 and /opt/node24, each the
-# newest release of its line, checked against nodejs.org's published sums.
-- name: Find the newest release of each Node line
-  ansible.builtin.uri:
-    url: https://nodejs.org/dist/index.json
-    return_content: true
-  register: cloud_parity_node_index
-  check_mode: false
-
+# Node beside the agent user's own: /opt/node22 and /opt/node24, each at the
+# release pinned in vars/main.yml, checked against its pinned SHA-256.
 - name: Install Node under /opt
   vars:
-    cloud_parity_node_release: >-
-      {{ cloud_parity_node_index.json | selectattr('version', 'match', '^v' ~ item ~ '\.')
-      | map(attribute='version') | first }}
-    cloud_parity_node_dir: node-{{ cloud_parity_node_release }}-linux-{{ nucarium_arch.node }}
+    cloud_parity_node_dir: node-v{{ item.value.version }}-linux-{{ nucarium_arch.node }}
   block:
     - name: Download each Node release
       ansible.builtin.get_url:
-        url: https://nodejs.org/dist/{{ cloud_parity_node_release }}/{{ cloud_parity_node_dir }}.tar.xz
+        url: https://nodejs.org/dist/v{{ item.value.version }}/{{ cloud_parity_node_dir }}.tar.xz
         dest: /opt/{{ cloud_parity_node_dir }}.tar.xz
-        checksum: sha256:https://nodejs.org/dist/{{ cloud_parity_node_release }}/SHASUMS256.txt
+        checksum: sha256:{{ item.value.sha256[nucarium_arch.node] }}
         mode: "0644"
-      loop: "{{ cloud_parity_node_majors }}"
+      loop: "{{ cloud_parity_node_releases | dict2items }}"
+      loop_control:
+        label: "{{ item.key }}: {{ item.value.version }}"
 
     - name: Unpack each Node release
       ansible.builtin.unarchive:
@@ -84,22 +76,37 @@
         dest: /opt
         remote_src: true
         creates: /opt/{{ cloud_parity_node_dir }}/bin/node
-      loop: "{{ cloud_parity_node_majors }}"
+      loop: "{{ cloud_parity_node_releases | dict2items }}"
+      loop_control:
+        label: "{{ item.key }}: {{ item.value.version }}"
 
     - name: Point /opt/node<major> at each
       ansible.builtin.file:
         src: /opt/{{ cloud_parity_node_dir }}
-        dest: /opt/node{{ item }}
+        dest: /opt/node{{ item.key }}
         state: link
-      loop: "{{ cloud_parity_node_majors }}"
+      loop: "{{ cloud_parity_node_releases | dict2items }}"
+      loop_control:
+        label: "{{ item.key }}: {{ item.value.version }}"
 
 - name: Install Gradle
   block:
+    - name: Stop on a Gradle release with no pinned SHA-256
+      ansible.builtin.assert:
+        that:
+          - cloud_parity_gradle_sha256[gradle_version] is defined
+        fail_msg: >-
+          gradle_version is {{ gradle_version }}, and cloud_parity_gradle_sha256
+          in roles/cloud_parity/defaults/main.yml has no SHA-256 for it. Add it
+          from gradle.org/release-checksums, and the same to the Gradle step of
+          roles/env_runtime/files/base/Containerfile.
+        quiet: true
+
     - name: Download Gradle
       ansible.builtin.get_url:
         url: https://services.gradle.org/distributions/gradle-{{ gradle_version }}-bin.zip
         dest: /opt/gradle-{{ gradle_version }}-bin.zip
-        checksum: sha256:https://services.gradle.org/distributions/gradle-{{ gradle_version }}-bin.zip.sha256
+        checksum: sha256:{{ cloud_parity_gradle_sha256[gradle_version] }}
         mode: "0644"
 
     - name: Unpack Gradle

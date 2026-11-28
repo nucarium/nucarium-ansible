@@ -56,6 +56,29 @@ class Pins(unittest.TestCase):
                                  for version, platforms in box.items() for platform, sha in platforms.items()})
         self.assertEqual(set(box[self.settings["chrome_for_testing_version"]]), {"linux64", "linux-arm64"})
 
+    def test_node(self):
+        box = load("roles/cloud_parity/vars/main.yml")["cloud_parity_node_releases"]
+        step = containerfile_step("cloud_parity_node_releases")
+        image = {pattern: (release, sha) for pattern, release, sha in re.findall(
+            r"^\s+([0-9]+-[a-z0-9]+)\) release=([0-9.]+) sum=([0-9a-f]{64}) ;;", step, re.M)}
+        self.assertEqual(image, {"%s-%s" % (major, arch): (pin["version"], sha)
+                                 for major, pin in box.items() for arch, sha in pin["sha256"].items()})
+        for major in (str(self.settings["node_version"]), "22"):
+            self.assertEqual(set(box[major]["sha256"]), {"x64", "arm64"}, major)
+            self.assertTrue(box[major]["version"].startswith(major + "."), major)
+
+    def test_gradle(self):
+        box = load("roles/cloud_parity/defaults/main.yml")["cloud_parity_gradle_sha256"]
+        image = case_sums(containerfile_step("GRADLE_VERSION"))
+        self.assertEqual(image, box)
+        self.assertIn(self.settings["gradle_version"], box)
+
+    def test_nvm(self):
+        step = containerfile_step("NVM_VERSION")
+        commits = dict(re.findall(r"^\s+([0-9.]+)\) commit=([0-9a-f]{40}) ;;", step, re.M))
+        self.assertIn(self.settings["nvm_version"], commits)
+        self.assertIn('rev-parse HEAD)" = "$commit"', step)
+
     def test_python_tools(self):
         box = load("roles/cloud_parity/vars/main.yml")["cloud_parity_pipx_tools"]
         step = containerfile_step("pipx install")

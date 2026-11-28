@@ -115,28 +115,30 @@ RUN set -eux; \
     tar -C /usr/local -xzf "/tmp/$file"; \
     rm "/tmp/$file"
 
-# Node: the newest release of node_version's line and of 22, each in
-# /opt/node<major> and checked against nodejs.org's published sums, as the
-# cloud_parity role installs them on the box. pnpm through corepack, fetched
-# now so it answers without a download.
+# Node: node_version's line and 22, each in /opt/node<major> at the release
+# and SHA-256 the box pins (cloud_parity_node_releases in
+# roles/cloud_parity/vars/main.yml): a line with none here stops the build.
+# pnpm through corepack, fetched now so it answers without a download.
 ARG NODE_VERSION
 RUN set -eux; \
     test -n "$NODE_VERSION"; \
     case $(dpkg --print-architecture) in amd64) arch=x64 ;; *) arch=$(dpkg --print-architecture) ;; esac; \
-    curl -fsSL -o /tmp/node-index.json https://nodejs.org/dist/index.json; \
     for major in "$NODE_VERSION" 22; do \
       [ -e "/opt/node$major" ] && continue; \
-      release=$(jq -r --arg line "v$major." 'map(.version | select(startswith($line))) | first' /tmp/node-index.json); \
-      test "$release" != null; \
-      dir="node-$release-linux-$arch"; \
-      curl -fsSL -o "/tmp/$dir.tar.xz" "https://nodejs.org/dist/$release/$dir.tar.xz"; \
-      curl -fsSL -o /tmp/SHASUMS256.txt "https://nodejs.org/dist/$release/SHASUMS256.txt"; \
-      (cd /tmp && grep " $dir.tar.xz\$" SHASUMS256.txt | sha256sum -c -); \
+      case "$major-$arch" in \
+        22-x64) release=22.23.5 sum=cdeb8670a0c81f51b4dc4ac61919f9b1ad917b304bf8221eb939570663d240f8 ;; \
+        22-arm64) release=22.23.5 sum=2babb9eb5264860d540849f4b064a6fbdebcdc323657d9d382ce23d313fd5e09 ;; \
+        24-x64) release=24.22.3 sum=4f2b175a6d53a5c617a80dba2676238a0688cef28c6da4eba35c7d844e66fcfb ;; \
+        24-arm64) release=24.22.3 sum=6e51a2ada00f0011cc266f65d98922b403d7ad88f809ca2aa615a5fe1ce6e86c ;; \
+        *) echo "No pinned Node release for $major on $arch: add it here and to cloud_parity_node_releases" >&2; exit 1 ;; \
+      esac; \
+      dir="node-v$release-linux-$arch"; \
+      curl -fsSL -o "/tmp/$dir.tar.xz" "https://nodejs.org/dist/v$release/$dir.tar.xz"; \
+      echo "$sum  /tmp/$dir.tar.xz" | sha256sum -c -; \
       tar -C /opt -xJf "/tmp/$dir.tar.xz"; \
       ln -s "/opt/$dir" "/opt/node$major"; \
-      rm "/tmp/$dir.tar.xz" /tmp/SHASUMS256.txt; \
+      rm "/tmp/$dir.tar.xz"; \
     done; \
-    rm /tmp/node-index.json; \
     export PATH="/opt/node$NODE_VERSION/bin:$PATH" COREPACK_ENABLE_DOWNLOAD_PROMPT=0; \
     corepack enable pnpm; \
     pnpm --version
@@ -146,13 +148,18 @@ RUN set -eux; \
 ENV PATH=/root/.local/bin:/opt/node${NODE_VERSION}/bin:/root/.cargo/bin:/usr/local/go/bin:/root/go/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
     COREPACK_ENABLE_DOWNLOAD_PROMPT=0
 
-# Gradle, checked against its published sum.
+# Gradle, checked against its pinned SHA-256, the same as the box's
+# (cloud_parity_gradle_sha256 in roles/cloud_parity/defaults/main.yml): a
+# gradle_version with no sum here stops the build.
 ARG GRADLE_VERSION
 RUN set -eux; \
     test -n "$GRADLE_VERSION"; \
+    case "$GRADLE_VERSION" in \
+      8.14.3) sum=bd71102213493060956ec229d946beee57158dbd89d0e62b91bca0fa2c5f3531 ;; \
+      *) echo "No pinned SHA-256 for Gradle $GRADLE_VERSION: add it here and to cloud_parity_gradle_sha256" >&2; exit 1 ;; \
+    esac; \
     file="gradle-$GRADLE_VERSION-bin.zip"; \
     curl -fsSL -o "/tmp/$file" "https://services.gradle.org/distributions/$file"; \
-    sum=$(curl -fsSL "https://services.gradle.org/distributions/$file.sha256"); \
     echo "$sum  /tmp/$file" | sha256sum -c -; \
     unzip -q "/tmp/$file" -d /opt; \
     ln -s "/opt/gradle-$GRADLE_VERSION/bin/gradle" /usr/local/bin/gradle; \
@@ -198,15 +205,21 @@ ENV PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers \
     PUPPETEER_EXECUTABLE_PATH=/usr/bin/google-chrome
 
 # nvm in /opt/nvm, as a cloud session has it, from its own repository at the
-# pinned release's tag. Only there: nothing sources it, so the default Node
-# and PATH stay as above. A setup script that wants another Node runs
+# commit the pinned release's tag named when it was pinned (git ls-remote of
+# github.com/nvm-sh/nvm, read 2026-11-29), so a moved tag stops the build.
+# Only there: nothing sources it, so the default Node and PATH stay as above.
+# A setup script that wants another Node runs
 # `. /opt/nvm/nvm.sh && nvm install <version>`.
 ARG NVM_VERSION
 RUN set -eux; \
     test -n "$NVM_VERSION"; \
+    case "$NVM_VERSION" in \
+      0.40.8) commit=a885b885fef16fac4bc544188fb25e9e37ae83e8 ;; \
+      *) echo "No pinned commit for nvm $NVM_VERSION: add the one its tag names here" >&2; exit 1 ;; \
+    esac; \
     git -c advice.detachedHead=false clone --quiet --depth 1 --branch "v$NVM_VERSION" \
       https://github.com/nvm-sh/nvm.git /opt/nvm; \
-    test "$(git -C /opt/nvm describe --tags --exact-match)" = "v$NVM_VERSION"
+    test "$(git -C /opt/nvm rev-parse HEAD)" = "$commit"
 
 # The box's Git identity, signing and GitHub credential helper, from the
 # folder mounted at /etc/nucarium/box, in root's own global config: nucleate
