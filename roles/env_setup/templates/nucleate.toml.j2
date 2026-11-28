@@ -10,3 +10,6 @@ github_token_file = "/run/agent-tokens/github"
 # for the merged-pull-request check.
 github_token_file = "{{ nucarium_env_github_token_file }}"
 {% endif %}
+# Where a new worktree is checked out before it moves into its session: in
+# .worktrees, as the container has .seeds read-only.
+checkouts = "{{ nucarium_container_checkouts }}"

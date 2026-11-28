@@ -937,11 +937,15 @@
       changed_when: false
 
     # An environment with a GitHub identity of its own names its own token
-    # file, in its own folder. One with repos of its own offers those.
+    # file, in its own folder. One with repos of its own offers those. Each
+    # checks new worktrees out in .worktrees, which the container can
+    # write: it has .seeds, where they are checked out on the host,
+    # read-only.
     - name: Check each against the environment's nucleus and its repositories
       ansible.builtin.assert:
         that:
-          - (item.stdout | from_json).keys() | sort == ['github_token_file', 'root']
+          - (item.stdout | from_json).keys() | sort == ['checkouts', 'github_token_file', 'root']
+          - (item.stdout | from_json).checkouts == '.worktrees/.checkouts'
           - (item.stdout | from_json).root == agent_home ~ '/workspace-' ~ item.env.name
           - (item.stdout | from_json).github_token_file == ('/etc/nucarium/environments/' ~ item.env.name ~ '/box/github-token' if env_github else '/run/agent-tokens/github')
           - render_repos == env_repos | map('regex_replace', '^([^/]+)$', github_org ~ '/\\1') | map('regex_replace', '^(.*)$', 'https://github.com/\\1.git') | list
