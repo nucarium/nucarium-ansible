@@ -1,0 +1,92 @@
+#!/usr/bin/python3 -I
+"""Keeps each container environment's box.json up to date: the box's own
+addresses, which its proxy never connects to.
+
+The playbook writes box.json when it runs; this writes it again whenever
+the box's addresses change in between (a new LAN lease, a new tailnet
+address), from the box's interfaces and its default routes, as the
+playbook reads them. Run by nucarium-proxy-box.timer, as root. Each proxy
+reads the file again when it changes, with no restart.
+
+    nucarium-proxy-box          Write every environment's box.json that differs.
+    nucarium-proxy-box --show   Print what it would write, and write nothing.
+
+With no address found (the network is down), nothing is written: the last
+list stays in force.
+"""
+import json
+import os
+import subprocess
+import sys
+
+RULES_ROOT = "/etc/nucarium/proxy"
+
+
+def ip_json(*args):
+    out = subprocess.run(["ip", "-j", *args], check=True, capture_output=True, text=True).stdout
+    return json.loads(out or "[]")
+
+
+def addresses(links, routes):
+    """The box's addresses, as box.json lists them: every address on its
+    interfaces but loopback's, and the gateways of its default routes,
+    without an interface suffix, once each, sorted."""
+    found = set()
+    for link in links:
+        for info in link.get("addr_info", []):
+            if info.get("scope") == "host" or "local" not in info:
+                continue
+            found.add(info["local"].partition("%")[0])
+    for route in routes:
+        if route.get("dst") == "default" and route.get("gateway"):
+            found.add(route["gateway"].partition("%")[0])
+    return sorted(found)
+
+
+def text_of(found):
+    """box.json's text for these addresses, as the playbook writes it."""
+    return json.dumps({"addresses": found}, indent=4) + "\n"
+
+
+def write_all(root, text):
+    """Writes text to box.json in every environment's folder under root
+    that has rules and a different box.json. The folders written."""
+    written = []
+    for name in sorted(os.listdir(root)):
+        folder = os.path.join(root, name)
+        if os.path.islink(folder) or not os.path.isfile(os.path.join(folder, "rules.json")):
+            continue
+        path = os.path.join(folder, "box.json")
+        try:
+            with open(path, encoding="utf-8") as f:
+                if f.read() == text:
+                    continue
+        except OSError:
+            pass
+        tmp = path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write(text)
+        os.chmod(tmp, 0o644)
+        os.replace(tmp, path)
+        written.append(name)
+    return written
+
+
+def main():
+    found = addresses(ip_json("address", "show"), ip_json("-4", "route", "show", "default") + ip_json("-6", "route", "show", "default"))
+    if not found:
+        print("nucarium-proxy-box: no address of this box found; box.json left as it is", file=sys.stderr)
+        return 1
+    text = text_of(found)
+    if sys.argv[1:] == ["--show"]:
+        print(text, end="")
+        return 0
+    if not os.path.isdir(RULES_ROOT):
+        return 0
+    for name in write_all(RULES_ROOT, text):
+        print(f"nucarium-proxy-box: {name}: {len(found)} addresses of this box")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
