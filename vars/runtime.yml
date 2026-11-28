@@ -49,12 +49,15 @@ nucarium_nucleus_protected:
   - AGENTS.md
   - CLAUDE.md
 
-# Where nucleate in a container environment checks a new worktree out
-# before it moves it into its session, from the nucleus's root (checkouts in
-# its config): in .worktrees, which the container can write, as it has
-# .seeds, nucleate's default, read-only. nucleate makes it there. It
-# refuses one that is, or is in, .repos, a session or a seed folder; a
-# release with no checkouts folder ignores the key.
+# Where nucleate checks a new worktree out before it moves it into its
+# session, from the nucleus's root (checkouts in its config). On the host,
+# in .seeds, which sandboxed commands may neither write nor read (the
+# claude role), and which the workspace role makes before any session
+# starts. In a container, whose sessions run unsandboxed and have .seeds
+# read-only, in .worktrees, which they can write, and where nucleate makes
+# it. nucleate refuses one that is, or is in, .repos, a session or a seed
+# folder; a release with no checkouts folder ignores the key.
+nucarium_host_checkouts: .seeds/.checkouts
 nucarium_container_checkouts: .worktrees/.checkouts
 
 # One file per Claude login a container environment has used, root's, named

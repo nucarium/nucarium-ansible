@@ -29,6 +29,16 @@
         - "{{ nucleus_root }}/.claude"
         - "{{ agent_home }}/.config/nucleate"
 
+    # Sandboxed commands may not read it (the claude role), and the sandbox
+    # holds a folder only if it is there when a session starts: in place of
+    # a missing one it would put a stand-in, in nucleate's way. Private to
+    # the agent user, as nucleate makes it.
+    - name: Create the folder nucleate checks new worktrees out in
+      ansible.builtin.file:
+        path: "{{ nucleus_root }}/{{ nucarium_host_checkouts }}"
+        state: directory
+        mode: "0700"
+
     - name: Point nucleate at the nucleus and the broker's GitHub token
       ansible.builtin.template:
         src: nucleate-config.toml.j2

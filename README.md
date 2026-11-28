@@ -169,9 +169,12 @@ read, but it has not been run end to end on real hardware.
   session, as `agent` over SSH. The rest of the nucleus is
   read-only too: other sessions' folders, and `AGENTS.md`, `CLAUDE.md`,
   `.mcp.json`, `.claude/` and `.seeds/` at its root, which every later
-  session reads. No session loads `CLAUDE.local.md` or another instruction
-  file from the folders above its own, but for the nucleus's `AGENTS.md`
-  and `CLAUDE.md`. `podman` and `docker` run in the sandbox, where they do
+  session reads. Nor can they read `.seeds/.checkouts`, where `nucleate`
+  checks out each new worktree before it moves it into its session (a
+  container environment's nucleus has it at `.worktrees/.checkouts`). No
+  session loads `CLAUDE.local.md` or another instruction file from the
+  folders above its own, but for the nucleus's `AGENTS.md` and
+  `CLAUDE.md`. `podman` and `docker` run in the sandbox, where they do
   not work; `podman_outside_sandbox: true` runs them without it, as the
   agent user, with every login, token and secret on the box in reach.
   Commands cannot open a Unix socket, and cannot reach the agent user's

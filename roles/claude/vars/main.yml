@@ -176,6 +176,16 @@ claude_sandbox_excluded: "{{ ['podman', 'docker'] if podman_outside_sandbox | de
 claude_sandbox_deny_nucleus: >-
   {{ nucarium_nucleus_protected | map('regex_replace', '^', nucleus_root ~ '/') | list }}
 
+# Nor may they read the folder nucleate checks new worktrees out in
+# (nucarium_host_checkouts, in .seeds): a command that could open it could
+# lock each new checkout's folder there before nucleate does, and so stop
+# every subagent's checkout on the box. A session needs nothing in it: a
+# worktree is checked out there outside the sandbox and moved into its
+# session folder before the session is told where it is. The workspace role
+# makes it, as the sandbox can only hold what is there when a session starts.
+claude_sandbox_deny_checkouts:
+  - "{{ nucleus_root }}/{{ nucarium_host_checkouts }}"
+
 # What sandboxed commands on the host may not read: what container
 # environments hold that may belong to another owner. Each one's own Git
 # settings, signing key and GitHub token (/etc/nucarium/environments/<name>/box/,
@@ -244,6 +254,7 @@ claude_sandbox_deny_read: >-
   + claude_sandbox_host_secrets
   + claude_sandbox_sockets
   + claude_sandbox_credentials
+  + claude_sandbox_deny_checkouts
   + (nucarium_github_envs_recorded | default([]) | map(attribute='nucleus') | list)
   + (nucarium_github_envs_recorded | default([]) | map(attribute='config_dir') | list)
   + (claude_sandbox_github_envs | map(attribute='name') | map('regex_replace', '^', agent_home ~ '/workspace-') | list)

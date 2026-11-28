@@ -371,6 +371,11 @@
           # environment has read-only in its own.
           - "[nucleus_root ~ '/AGENTS.md', nucleus_root ~ '/CLAUDE.md', nucleus_root ~ '/.mcp.json', nucleus_root ~ '/.claude', nucleus_root ~ '/.seeds'] | difference(render_sandbox.filesystem.denyWrite) | length == 0"
           - nucarium_nucleus_protected | map('regex_replace', '^', nucleus_root ~ '/') | difference(render_sandbox.filesystem.denyWrite) | length == 0
+          # Nor read the folder nucleate checks new worktrees out in, where
+          # a command could otherwise lock each new checkout's folder
+          # before nucleate does.
+          - render_checkouts == '.seeds/.checkouts'
+          - (nucleus_root ~ '/' ~ render_checkouts) in render_sandbox.filesystem.denyRead
           # No command reads the box's own sign-ins: any Claude login's,
           # this one's and every other environment's, or nucleated's folder,
           # where the Watch machine token and the notifier's token are.
@@ -416,6 +421,8 @@
         render_settings: "{{ lookup('ansible.builtin.file', render_dir ~ '/' ~ env.name ~ '.settings.json') | from_json }}"
         render_sandbox: "{{ render_settings.sandbox }}"
         render_network: "{{ render_sandbox.network }}"
+        # The checkouts folder the host's nucleate config names.
+        render_checkouts: "{{ lookup('ansible.builtin.file', render_dir ~ '/nucleate-config.toml') | regex_search('(?m)^checkouts = \"(.*)\"$', '\\1') | default([''], true) | first }}"
         # The network settings but the socket ones.
         render_hosts: "{{ render_network | dict2items | rejectattr('key', 'in', ['allowUnixSockets', 'allowAllUnixSockets']) | items2dict }}"
         render_sockets:
