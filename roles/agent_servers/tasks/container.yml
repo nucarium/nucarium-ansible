@@ -212,3 +212,40 @@
         scope: user
         daemon_reload: true
       when: agent_servers_in_containers | length > 0 or agent_servers_gone | length > 0
+
+    # A container's mounts change only when it starts. One started before
+    # its unit named the folder of tokens it names now (an earlier recipe
+    # gave every container the host's, with the token for every
+    # environment's repositories) is restarted, which ends its sessions,
+    # rather than kept with tokens it should not have.
+    - name: Read which folder of the broker's tokens each running container has
+      become: true
+      become_user: "{{ agent_user }}"
+      environment:
+        XDG_RUNTIME_DIR: /run/user/{{ agent_uid }}
+      ansible.builtin.command:
+        argv: [podman, container, inspect, "agent-env-{{ env.name }}"]
+      loop: "{{ agent_servers_in_containers | selectattr('name', 'in', agent_servers_active) | list }}"
+      loop_control:
+        loop_var: env
+        label: "{{ env.name }}"
+      register: agent_servers_mounts
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: Restart each one that has another
+      become: true
+      become_user: "{{ agent_user }}"
+      environment:
+        XDG_RUNTIME_DIR: /run/user/{{ agent_uid }}
+      ansible.builtin.systemd_service:
+        name: agent-env-{{ item.env.name }}.service
+        scope: user
+        state: restarted
+      loop: "{{ agent_servers_mounts.results | default([]) | selectattr('rc', 'defined') | selectattr('rc', 'equalto', 0) | list }}"
+      loop_control:
+        label: "{{ item.env.name }}"
+      when: >-
+        ((item.stdout | from_json | first).Mounts | selectattr('Destination', 'equalto', nucarium_tokens_dir) | map(attribute='Source') | list)
+        != ([nucarium_env_tokens_dir ~ '/' ~ item.env.name] if item.env.name in nucarium_token_envs else [])

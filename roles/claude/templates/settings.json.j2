@@ -4,21 +4,25 @@
   "sandbox": {
     "enabled": false
   },
+  "autoMemoryEnabled": false,
 {% else %}
   "sandbox": {
     "enabled": true,
     "autoAllowBashIfSandboxed": true,
     "failIfUnavailable": true,
     "allowUnsandboxedCommands": false,
-    "excludedCommands": ["podman", "docker"],
+{% if claude_sandbox_excluded %}
+    "excludedCommands": {{ claude_sandbox_excluded | to_json }},
+{% endif %}
     "filesystem": {
       "allowWrite": {{ claude_sandbox_allow_write | to_json }},
-      "denyWrite": {{ (claude_sandbox_deny_in_allowed + claude_sandbox_deny_nucleus + claude_sandbox_deny_write) | to_json }},
+      "denyWrite": {{ (claude_sandbox_deny_in_allowed + claude_sandbox_deny_nucleus + claude_sandbox_deny_write + claude_sandbox_sockets) | to_json }},
       "denyRead": {{ claude_sandbox_deny_read | to_json }}
     },
-    "network": {{ claude_sandbox_network | to_json }}
+    "network": {{ claude_sandbox_network | combine({'allowUnixSockets': [], 'allowAllUnixSockets': false}) | to_json }}
   },
 {% endif %}
+  "claudeMdExcludes": {{ claude_md_excludes | to_json }},
   "permissions": {
     "allow": [
       "mcp__nucleate"
@@ -33,7 +37,7 @@
     "SessionStart": [
       {
         "hooks": [
-          { "type": "command", "command": "{{ claude_session_env }} {{ env.name }}", "timeout": 10 },
+          { "type": "command", "command": "{{ ([claude_session_env, env.name] + claude_session_env_options) | join(' ') }}", "timeout": 10 },
           { "type": "command", "command": "{{ claude_nucleated_hook }} SessionStart --env {{ env.name }}", "async": true, "timeout": 5 }
         ]
       }

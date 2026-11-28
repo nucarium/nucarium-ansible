@@ -97,6 +97,43 @@ if [ "${AGENT_SERVER_RUNTIME:-host}" = container ] && [ -r "${AGENT_SERVER_REPOS
   done < "$AGENT_SERVER_REPOS"
 fi
 
+# A container's sessions can write its login's .claude.json, where Claude
+# Code keeps the MCP servers of the login (user scope) and of each folder
+# (local scope), which every later session starts. At every start of the
+# server, every one of them goes but nucleate's, exactly as it is
+# registered below; one a session adds lasts until the server's next start.
+if [ "${AGENT_SERVER_RUNTIME:-host}" = container ]; then
+  nucleate=$(command -v nucleate)
+  python3 - "${CLAUDE_CONFIG_DIR:?set by the unit}/.claude.json" "$nucleate" << 'MCP' ||
+import json, os, sys
+
+path, nucleate = sys.argv[1], sys.argv[2]
+try:
+    with open(path) as f:
+        config = json.load(f)
+except FileNotFoundError:
+    sys.exit(0)
+if not isinstance(config, dict):
+    sys.exit(1)
+wanted = {"type": "stdio", "command": nucleate, "args": ["mcp"], "env": {}}
+kept = {"nucleate": wanted} if (config.get("mcpServers") or {}).get("nucleate") == wanted else {}
+changed = config.get("mcpServers", {}) != kept
+config["mcpServers"] = kept
+for entry in (config.get("projects") or {}).values():
+    if isinstance(entry, dict) and entry.get("mcpServers"):
+        entry["mcpServers"] = {}
+        changed = True
+if changed:
+    mode = os.stat(path).st_mode & 0o777
+    tmp = path + ".nucarium-tmp"
+    with open(tmp, "w") as f:
+        json.dump(config, f, indent=2)
+    os.chmod(tmp, mode)
+    os.replace(tmp, path)
+MCP
+    echo "Could not check the MCP servers in this login's .claude.json, so the server does not start." && exit 1
+fi
+
 # nucleate's MCP server, for the login in user scope, as the playbook
 # registers it on the host: a container's login is not the host's to touch.
 if [ "${AGENT_SERVER_RUNTIME:-host}" = container ]; then

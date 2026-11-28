@@ -2,7 +2,7 @@
 # Runs before agent-env-<name>.service starts the environment's container
 # (its ExecStartPre), as the agent user:
 #
-#   agent-env-start <name> <nucleus> <file>
+#   agent-env-start <name> <nucleus> <file> [<login folder>]
 #
 # Stops the start, with a message in the unit's log, when:
 #
@@ -15,6 +15,12 @@
 #   anyway could create the file, or a link in its place. The playbook makes
 #   all of them; one that is wrong now was changed on the box since, and is
 #   the operator's to look at.
+# - one of the files in its login's folder that the container gets
+#   read-only, so that no session plants hooks or instructions there for
+#   later ones, is missing, a link, or not what it should be: settings.json,
+#   CLAUDE.md, loop.md and the folders skills/, rules/, agents/, commands/,
+#   output-styles/, plugins/, hooks/, workflows/, routines/ and dev-mods/
+#   (agent_servers_login_protected). The playbook makes all of them.
 # - the environment has no image yet: nucarium-env-setup@<name>.service
 #   builds it, and starts this unit once it is there.
 #
@@ -38,24 +44,41 @@ case "$name" in -* | *[!a-z0-9-]*)
   ;;
 esac
 
-refuse() {
-  echo "Environment $name's agent server does not start: $1 in the nucleus is $2, and must be $3, which the container gets read-only."
-  echo "Put it back as it was (the playbook's --tags workspace makes a missing one again), then start agent-env-$name.service."
-  exit 1
+login="${4:-}"
+
+# check <folder> <where> <tags> <kind>:<path>...: each path in the folder is
+# there, no link, and of its kind (d a folder, f a file).
+check() {
+  local folder=$1 where=$2 tags=$3 want kind label path what why
+  shift 3
+  for want in "$@"; do
+    kind=${want%%:*}
+    label=${want#*:}
+    path="$folder/$label"
+    if [ "$kind" = d ]; then what="a folder"; else what="a file"; fi
+    why=
+    if [ -L "$path" ]; then
+      why="a link"
+    elif [ ! -e "$path" ]; then
+      why="missing"
+    elif { [ "$kind" = d ] && [ ! -d "$path" ]; } || { [ "$kind" = f ] && [ ! -f "$path" ]; }; then
+      why="not $what"
+    fi
+    if [ -n "$why" ]; then
+      echo "Environment $name's agent server does not start: $label in $where is $why, and must be $what, which the container gets read-only."
+      echo "Put it back as it was (the playbook's --tags $tags makes a missing one again), then start agent-env-$name.service."
+      exit 1
+    fi
+  done
 }
-for want in d:.claude f:.claude/settings.json d:.seeds f:.mcp.json f:AGENTS.md f:CLAUDE.md; do
-  kind=${want%%:*}
-  label=${want#*:}
-  path="$nucleus/$label"
-  if [ "$kind" = d ]; then what="a folder"; else what="a file"; fi
-  if [ -L "$path" ]; then
-    refuse "$label" "a link" "$what"
-  elif [ ! -e "$path" ]; then
-    refuse "$label" "missing" "$what"
-  elif { [ "$kind" = d ] && [ ! -d "$path" ]; } || { [ "$kind" = f ] && [ ! -f "$path" ]; }; then
-    refuse "$label" "not $what" "$what"
+check "$nucleus" "the nucleus" workspace d:.claude f:.claude/settings.json d:.seeds f:.mcp.json f:AGENTS.md f:CLAUDE.md
+if [ -n "$login" ]; then
+  if [ -L "$login" ] || [ ! -d "$login" ]; then
+    echo "Environment $name's agent server does not start: its login's folder $login is missing or not a folder."
+    exit 1
   fi
-done
+  check "$login" "its login's folder" claude f:settings.json f:CLAUDE.md f:loop.md d:skills d:rules d:agents d:commands d:output-styles d:plugins d:hooks d:workflows d:routines d:dev-mods
+fi
 
 image="localhost/nucarium-env-$name:current"
 if ! podman image exists "$image"; then

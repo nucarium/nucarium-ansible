@@ -80,6 +80,12 @@ nucarium_env_github_token_file: "{{ nucarium_env_box_dir }}/github-token"
 nucarium_image_path: >-
   /root/.local/bin:/opt/node{{ node_version }}/bin:/root/.cargo/bin:/usr/local/go/bin:/root/go/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:{{ agent_home }}/.local/bin
 
+# Where each host agent server's tmux socket is
+# (agent-servers/<name>/tmux, agent-server@.service), in the agent user's
+# runtime folder: sandboxed commands may neither read nor write it (the
+# claude role).
+nucarium_agent_servers_run_dir: /run/user/{{ agent_uid }}/agent-servers
+
 # The box's own helpers, root's: the agent user can read and run them but
 # not change them, and every container environment has the folder mounted
 # read-only at the same path. session-env.sh (the claude role), and

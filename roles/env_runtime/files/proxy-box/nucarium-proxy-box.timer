@@ -1,0 +1,11 @@
+# Written by the Nucarium box recipe (the env_runtime role).
+[Unit]
+Description=Check the box's addresses for the container environments' proxies every 30 seconds
+
+[Timer]
+OnBootSec=10s
+OnUnitActiveSec=30s
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target

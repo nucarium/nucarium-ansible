@@ -1,0 +1,27 @@
+# Written by the Nucarium box recipe (the env_runtime role).
+[Unit]
+Description=Keep the container environments' proxies told the box's addresses
+Documentation=https://nucarium.dev
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/nucarium-proxy-box
+ProtectSystem=strict
+ReadWritePaths=/etc/nucarium/proxy
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallArchitectures=native

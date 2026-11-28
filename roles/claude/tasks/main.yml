@@ -49,6 +49,82 @@
         loop_var: env
         label: "{{ env.name }}"
 
+    # A container environment's container gets these read-only, and does not
+    # start without them (agent-env-start).
+    - name: Create each container environment's login folders
+      ansible.builtin.file:
+        path: "{{ env_config_dir }}/{{ pair.1 }}"
+        state: directory
+        mode: "0755"
+      loop: "{{ environments | selectattr('name', 'in', nucarium_container_envs) | product(claude_login_dirs) | list }}"
+      loop_control:
+        loop_var: pair
+        label: "{{ pair.0.name }}: {{ pair.1 }}"
+      vars:
+        env: "{{ pair.0 }}"
+
+    # Read-only to sandboxed commands (vars/sandbox.yml), so made before any
+    # session starts: the sandbox can only hold what is there. A link a
+    # sandboxed command left in the place of one goes first.
+    - name: Look at the caches sandboxed commands may not write
+      ansible.builtin.stat:
+        path: "{{ agent_home }}/{{ item }}"
+      loop: "{{ claude_caches_made }}"
+      register: claude_caches
+
+    - name: Remove a link in the place of one
+      ansible.builtin.file:
+        path: "{{ item.stat.path }}"
+        state: absent
+      loop: "{{ claude_caches.results | selectattr('stat.islnk', 'defined') | selectattr('stat.islnk') | list }}"
+      loop_control:
+        label: "{{ item.item }}"
+
+    - name: Create those caches
+      ansible.builtin.file:
+        path: "{{ agent_home }}/{{ item }}"
+        state: directory
+        mode: "0755"
+      loop: "{{ claude_caches_made }}"
+
+    # The agent user's socket folders that are there only once a program
+    # has made them, made at every login, and now (claude_sandbox_socket_dirs).
+    - name: Create the user tmpfiles folder
+      ansible.builtin.file:
+        path: "{{ agent_home }}/.config/user-tmpfiles.d"
+        state: directory
+        mode: "0755"
+
+    - name: Declare the socket folders the sandbox denies
+      ansible.builtin.copy:
+        dest: "{{ agent_home }}/.config/user-tmpfiles.d/sandbox-sockets.conf"
+        content: |
+          # Folders the sandbox denies to sandboxed commands, made at login so that it holds them.
+          {% for path in claude_sandbox_socket_dirs %}
+          d {{ path }} 0700 - - -
+          {% endfor %}
+        mode: "0644"
+
+    - name: Create them now
+      ansible.builtin.file:
+        path: "{{ item | replace('%t', '/run/user/' ~ agent_uid) }}"
+        state: directory
+        mode: "0700"
+      loop: "{{ claude_sandbox_socket_dirs }}"
+
+    # Every bare repository in the host's nucleus, which the sandbox lets
+    # sessions write one by one (claude_bare_repos in vars/main.yml).
+    - name: Find the bare repositories in the host's nucleus
+      ansible.builtin.find:
+        paths: "{{ nucleus_root }}/.repos"
+        file_type: directory
+        patterns: "*.git"
+        recurse: true
+        depth: 2
+        hidden: true
+      register: claude_bare_find
+      when: nucarium_host_envs | length > 0
+
     # On the host the sandbox keeps each command in; in a container the
     # container does, and the sandbox is off inside it.
     - name: Install each login's settings (sandbox, update channel, deny rules, hooks)
@@ -115,6 +191,33 @@
         loop_var: env
         label: "{{ env.name }}"
       when: (playbook_dir ~ '/agent-context/CLAUDE.md') is file
+
+    # A container environment's container gets its login's CLAUDE.md
+    # read-only, and does not start without one (agent-env-start): an empty
+    # one when agent-context/ has none, in place of whatever is there.
+    - name: Give each container environment's login a CLAUDE.md
+      ansible.builtin.copy:
+        content: ""
+        dest: "{{ env_config_dir }}/CLAUDE.md"
+        mode: "0644"
+      loop: "{{ environments | selectattr('name', 'in', nucarium_container_envs) | list }}"
+      loop_control:
+        loop_var: env
+        label: "{{ env.name }}"
+      when: not (playbook_dir ~ '/agent-context/CLAUDE.md') is file
+
+    # And an empty loop.md, which it gets read-only too: the prompt /loop
+    # runs with none given, which a session could otherwise leave there for
+    # the next.
+    - name: Give each container environment's login an empty loop.md
+      ansible.builtin.copy:
+        content: ""
+        dest: "{{ env_config_dir }}/loop.md"
+        mode: "0644"
+      loop: "{{ environments | selectattr('name', 'in', nucarium_container_envs) | list }}"
+      loop_control:
+        loop_var: env
+        label: "{{ env.name }}"
 
     - name: Install skills for each login
       ansible.builtin.copy:
