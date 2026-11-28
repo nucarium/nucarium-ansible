@@ -1,0 +1,68 @@
+---
+# Puts one package source's signing key at base_keyring_path, from base_keyring_url,
+# only once every key in it has one of base_keyring_fingerprints. A key already
+# there is kept while it has; one that does not is fetched again, and if that
+# one does not have either, both are removed and the run stops.
+#
+# Included by the roles that add a package source, with:
+#   base_keyring_name          The source's name, for the task names.
+#   base_keyring_url           Where its vendor publishes the key.
+#   base_keyring_path          Where apt reads it (the source's Signed-By).
+#   base_keyring_fingerprints  The fingerprints of the keys it may hold.
+- name: Install gpg, which reads the signing key of {{ base_keyring_name }}
+  ansible.builtin.apt:
+    name: gnupg
+    state: present
+
+- name: Check the signing key in place for {{ base_keyring_name }}
+  ansible.builtin.script:
+    cmd: "{{ role_path }}/../base/files/check-keyring {{ base_keyring_path | quote }} {{ base_keyring_fingerprints | map('quote') | join(' ') }}"
+  register: base_keyring_in_place
+  check_mode: false
+  changed_when: false
+  failed_when: false
+
+- name: Fetch and check the signing key of {{ base_keyring_name }}
+  when: base_keyring_in_place.rc != 0
+  block:
+    - name: Download the signing key of {{ base_keyring_name }}
+      ansible.builtin.get_url:
+        url: "{{ base_keyring_url }}"
+        dest: "{{ base_keyring_path }}.new"
+        mode: "0644"
+        force: true
+
+    - name: Check the signing key just fetched for {{ base_keyring_name }}
+      ansible.builtin.script:
+        cmd: "{{ role_path }}/../base/files/check-keyring {{ (base_keyring_path ~ '.new') | quote }} {{ base_keyring_fingerprints | map('quote') | join(' ') }}"
+      changed_when: false
+
+    - name: Put in place the signing key of {{ base_keyring_name }}
+      ansible.builtin.copy:
+        src: "{{ base_keyring_path }}.new"
+        dest: "{{ base_keyring_path }}"
+        remote_src: true
+        mode: "0644"
+
+  rescue:
+    - name: Remove the signing key apt must not trust for {{ base_keyring_name }}
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - "{{ base_keyring_path }}"
+        - "{{ base_keyring_path }}.new"
+
+    - name: Stop without the signing key of {{ base_keyring_name }}
+      ansible.builtin.fail:
+        msg: >-
+          The {{ base_keyring_name }} signing key from {{ base_keyring_url }} is not
+          installed: {{ (ansible_failed_result.stderr | default('', true) or ansible_failed_result.msg | default('')) | trim }}
+          The recipe takes only a key with one of these fingerprints:
+          {{ base_keyring_fingerprints | join(', ') }}.
+
+  always:
+    - name: Remove the signing key download of {{ base_keyring_name }}
+      ansible.builtin.file:
+        path: "{{ base_keyring_path }}.new"
+        state: absent

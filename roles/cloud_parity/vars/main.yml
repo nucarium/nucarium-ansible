@@ -10,20 +10,52 @@ cloud_parity_pnpm_lock_dirs:
   - pnpm-modules-swaps-{{ agent_uid }}
   - pnpm-store-operation-locks-{{ agent_uid }}
 
-# Node installs a cloud session keeps under /opt beside the default one.
-cloud_parity_node_majors:
-  - "22"
-  - "24"
+# Node installs a cloud session keeps under /opt beside the default one, by
+# major version, each at a pinned release. Each SHA-256 is the one in the
+# release's SHASUMS256.txt.asc on nodejs.org, whose signature was checked
+# against the keys in github.com/nodejs/release-keys (read 2026-11-29). The
+# base image's Containerfile pins the same; the tests check the two agree
+# and that node_version is here.
+cloud_parity_node_releases:
+  "22":
+    version: "22.23.5"
+    sha256:
+      x64: cdeb8670a0c81f51b4dc4ac61919f9b1ad917b304bf8221eb939570663d240f8
+      arm64: 2babb9eb5264860d540849f4b064a6fbdebcdc323657d9d382ce23d313fd5e09
+  "24":
+    version: "24.22.3"
+    sha256:
+      x64: 4f2b175a6d53a5c617a80dba2676238a0688cef28c6da4eba35c7d844e66fcfb
+      arm64: 6e51a2ada00f0011cc266f65d98922b403d7ad88f809ca2aa615a5fe1ce6e86c
 
-# Python tools a cloud session has on PATH, installed with pipx for everyone.
+# Python tools a cloud session has on PATH, installed with pipx for everyone,
+# each at the release named here, from PyPI. The base image's Containerfile
+# installs the same releases; the tests check the two agree.
 cloud_parity_pipx_tools:
-  - uv
-  - poetry
-  - ruff
-  - black
-  - mypy
-  - pytest
-  - conan
+  uv: "0.13.8"
+  poetry: "2.5.1"
+  ruff: "0.17.5"
+  black: "26.10.1"
+  mypy: "2.4.1"
+  pytest: "9.2.0"
+  conan: "2.34.0"
+
+# yq at a pinned release. Each SHA-256 is the one in the release's own
+# checksums file, the same as the digest GitHub shows for the asset
+# (github.com/mikefarah/yq/releases/tag/v4.54.3, read 2026-11-29).
+cloud_parity_yq_version: "4.54.3"
+cloud_parity_yq_sha256:
+  amd64: 129534601871538efe0ba4c5e62a34fb1d5f469bcb975c4fddeb467d82974973
+  arm64: 89f69310b61b68d1245065a1241d1fc843f7a36cd6103ffd77ad987613bd1b67
+
+# rustup-init at a pinned release, by its build's target. Each SHA-256 is the
+# .sha256 file the Rust project publishes beside it
+# (static.rust-lang.org/rustup/archive/1.29.3/<target>/rustup-init.sha256,
+# read 2026-11-29). rustup checks each toolchain it downloads itself.
+cloud_parity_rustup_version: "1.29.3"
+cloud_parity_rustup_sha256:
+  x86_64-unknown-linux-gnu: b1c8cb14e30889e7e2999e6b69e62d9e9b9ffc0f4df8180564d306d9680e6c55
+  aarch64-unknown-linux-gnu: 9f608c142e0e38a78957d0661ba1dfaf0b6fb37184cfaa4b9a0aa57af6184282
 
 # Packages from Ubuntu that make up the rest of a cloud session's tools.
 # PostgreSQL and Redis are installed but not started, as in a cloud session.

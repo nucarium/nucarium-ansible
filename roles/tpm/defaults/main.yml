@@ -1,0 +1,7 @@
+---
+# The TPM measurements the disk key is bound to, as Clevis takes them: PCR
+# numbers, comma-separated. 7 is the Secure Boot state, which changes only
+# with the firmware's Secure Boot settings and keys. 8 and 9 (the boot menu
+# and the kernel and initrd it loads) change with every kernel or GRUB
+# update, after which an unattended box stops at the passphrase prompt.
+tpm_pcr_ids: "7"

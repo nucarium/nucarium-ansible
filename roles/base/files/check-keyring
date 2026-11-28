@@ -1,0 +1,44 @@
+#!/bin/sh
+# Checks a package source's signing key before apt trusts it.
+#
+#   check-keyring FILE FINGERPRINT...
+#
+# Succeeds when FILE holds at least one key and the primary key of every key
+# in it is one of the FINGERPRINTs (40 hexadecimal characters, upper case, as
+# gpg prints them). Otherwise says which key is not, and fails. Reads FILE
+# only, with a keyring of its own that it removes.
+set -eu
+
+if [ $# -lt 2 ]; then
+  echo "usage: check-keyring FILE FINGERPRINT..." >&2
+  exit 2
+fi
+file=$1
+shift
+if [ ! -f "$file" ]; then
+  echo "$file is not there" >&2
+  exit 1
+fi
+
+home=$(mktemp -d)
+trap 'rm -rf "$home"' EXIT
+
+# The fpr line that follows each pub line is that key's own fingerprint; the
+# ones after sub lines are its subkeys'.
+found=$(gpg --homedir "$home" --batch --quiet --show-keys --with-colons "$file" 2>/dev/null \
+  | awk -F: '$1 == "pub" { want = 1; next } $1 == "fpr" && want { print $10; want = 0 }') || true
+if [ -z "$found" ]; then
+  echo "$file holds no key gpg can read" >&2
+  exit 1
+fi
+
+for key in $found; do
+  known=no
+  for fingerprint in "$@"; do
+    [ "$key" = "$fingerprint" ] && known=yes
+  done
+  if [ "$known" = no ]; then
+    echo "$file holds the key $key, which is not one of: $*" >&2
+    exit 1
+  fi
+done

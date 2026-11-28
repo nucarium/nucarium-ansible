@@ -85,12 +85,7 @@
   when: secrets.ubuntu_pro_token is defined
 
 - name: Attach Ubuntu Pro
-  ansible.builtin.command: pro attach {{ secrets.ubuntu_pro_token }}
-  no_log: true
-  changed_when: true
-  when:
-    - secrets.ubuntu_pro_token is defined
-    - not (base_pro_status.stdout | from_json).attached
+  ansible.builtin.import_tasks: pro.yml
 
 - name: Turn on Livepatch
   ansible.builtin.command: pro enable livepatch
