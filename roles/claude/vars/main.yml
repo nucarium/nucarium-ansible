@@ -34,24 +34,35 @@ claude_nucleated_notifications:
   - elicitation_response
 
 # A session's worktree keeps its git data in the bare repository, outside the
-# session folder, so the sandbox lets agents write each bare repository the
-# box has: those in repos, in both places nucleate keeps a clone (in its
-# owner's folder from nucleate 0.12.0, at .repos/<name>.git before it), and
-# any other found in .repos when the playbook runs (claude_bare_find, the
-# claude role), such as one cloned by hand. Each repository's own folder,
-# not .repos or its owner's folder, so that none can be moved aside and
-# replaced by a copy without the protections below. A repository cloned
-# after the playbook ran is read-only to sandboxed commands until it runs
-# again. A found folder counts only with a name a repository can have.
+# session folder, so the sandbox lets agents write .repos: a repository a
+# session adds (nucleate's add_repo clones it there, outside the sandbox)
+# works in that session's next command. Each bare repository the box has
+# when the playbook runs, and each one's owner's folder, is a write root
+# of its own as well: those in repos, in both places nucleate keeps a
+# clone (in its owner's folder from nucleate 0.12.0, at .repos/<name>.git
+# before it), and any other found in .repos (claude_bare_find, the claude
+# role), such as one cloned by hand. The sandbox mounts each write root on
+# its own, and a mount cannot be renamed or removed, so none of them can
+# be moved aside and replaced by a copy without the protections below. A
+# found folder counts only with a name a repository can have.
 #
-# Each one's hooks and config stay read-only: nucleated runs git there
-# outside the sandbox, and a hook or a setting such as core.fsmonitor,
-# core.sshCommand or core.hooksPath would let an agent's command run
-# unconfined. So does its FETCH_HEAD, which a fetch in the bare repository
-# writes, outside the sandbox, and which no git in a session's worktree
-# writes (a worktree keeps its own); a link there would have that fetch
-# write elsewhere. packed-refs stays writable: deleting a branch or tag in a
-# session rewrites it.
+# Each one's hooks and config stay read-only: git run in it outside the
+# sandbox would run a hook, or a program a setting such as core.fsmonitor,
+# core.sshCommand or core.hooksPath names. So does its FETCH_HEAD, which a
+# fetch in the bare repository writes, outside the sandbox, and which no
+# git in a session's worktree writes (a worktree keeps its own); a link
+# there would have that fetch write elsewhere. packed-refs stays writable:
+# deleting a branch or tag in a session rewrites it.
+#
+# These denies are a second guard, not the boundary. A repository or an
+# owner's folder new since the playbook ran is writable whole until it runs
+# again, and a commondir file, in a bare repository or in another
+# session's worktrees/<id>/, points git at a folder a session wrote, config
+# and hooks included. The boundary is the git that runs outside the
+# sandbox: nucleate and nucleated read a repository's config before they
+# run git there and refuse any key that names a program, refuse a pointer
+# that leads out of .repos, and run git with hooks and the file-system
+# monitor off; Claude Code runs its own git the same way.
 claude_bare_name: '^((?![^/]*[.]git/)[A-Za-z0-9_][A-Za-z0-9_.-]*/)?[A-Za-z0-9_.-]+[.]git$'
 claude_bare_found: >-
   {{ claude_bare_find.files | default([]) | map(attribute='path')
@@ -61,23 +72,25 @@ claude_bare_repos: >-
   {{ ((repos | map('regex_replace', '^([^/]+)$', github_org ~ '/\1') | map('regex_replace', '$', '.git') | list)
   + (repos | map('basename') | map('regex_replace', '$', '.git') | list)
   + claude_bare_found) | unique | map('regex_replace', '^', nucleus_root ~ '/.repos/') | list }}
+claude_repos_dir: "{{ nucleus_root }}/.repos"
+claude_bare_owners: "{{ claude_bare_repos | map('dirname') | reject('equalto', claude_repos_dir) | unique | list }}"
 claude_bare_protected: [hooks, config, FETCH_HEAD]
 claude_sandbox_deny_write: "{{ claude_bare_repos | product(claude_bare_protected) | map('join', '/') | list }}"
 
 # Where sandboxed commands may write besides the session folder (the
 # folder a session starts in, which Claude Code's sandbox lets it write):
-# the bare repositories above, the agent folders in vars/sandbox.yml, the
-# temp folders and pnpm's lock folders in the agent user's runtime folder
-# (made at login by the cloud_parity role). Not the rest of the nucleus: no
-# other session's folder, and none of the files above every session's
-# folder that Claude Code reads as instructions. Nothing else in the home is
-# writable.
+# .repos, each owner's folder and each bare repository above, the agent
+# folders in vars/sandbox.yml, the temp folders and pnpm's lock folders in
+# the agent user's runtime folder (made at login by the cloud_parity role).
+# Not the rest of the nucleus: no other session's folder, and none of the
+# files above every session's folder that Claude Code reads as
+# instructions. Nothing else in the home is writable.
 claude_pnpm_lock_dirs:
   - /run/user/{{ agent_uid }}/pnpm-dir-locks-{{ agent_uid }}
   - /run/user/{{ agent_uid }}/pnpm-modules-swaps-{{ agent_uid }}
   - /run/user/{{ agent_uid }}/pnpm-store-operation-locks-{{ agent_uid }}
 claude_sandbox_allow_write: >-
-  {{ claude_bare_repos + (sandbox_agent_dirs | map('regex_replace', '^', '~/') | list)
+  {{ [claude_repos_dir] + claude_bare_owners + claude_bare_repos + (sandbox_agent_dirs | map('regex_replace', '^', '~/') | list)
   + ['/tmp', '/var/tmp'] + claude_pnpm_lock_dirs }}
 claude_sandbox_deny_in_allowed: >-
   {{ sandbox_agent_dirs_protected | map('regex_replace', '^', '~/') | list }}

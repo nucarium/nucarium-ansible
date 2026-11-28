@@ -148,10 +148,10 @@ read, but it has not been run end to end on real hardware.
   session reaches by default, plus `sandbox_extra_allowed_domains`, unless
   their environment's `network` says none or full.
   Commands may write only their session's folder and where
-  `vars/sandbox.yml` says: each bare repository in `~/workspace/.repos/`
-  the playbook found or cloned, `~/.cache`, pnpm's store and lock
-  folders, `/tmp` and `/var/tmp`. A repository cloned since the playbook
-  last ran is read-only to commands until it runs again. A session's
+  `vars/sandbox.yml` says: the bare repositories in `~/workspace/.repos/`,
+  `~/.cache`, pnpm's store and lock folders, `/tmp` and `/var/tmp`. A
+  repository cloned since the playbook last ran is writable whole, its
+  `hooks/` and `config` included, until it runs again. A session's
   tools keep their caches and homes in `~/.cache/sandbox`: npm's cache,
   Corepack, Gradle, Go, Cargo and Maven, the caches of pip, uv and Poetry,
   wrangler's logs, and whatever follows `XDG_CACHE_HOME`. Everything else in
