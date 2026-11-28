@@ -529,7 +529,9 @@ sandbox_extra_allowed_domains: []
 #
 #   become_password          Your sudo password on the box.
 #   luks_passphrase          The disk-encryption passphrase.
-#   grub_password            The boot-menu password. Empty: none is set.
+#   grub_password            The boot-menu password. Empty stops the
+#                            playbook unless the settings have
+#                            grub_password_required: false.
 #   tailscale_auth_key       A pre-approved, tagged, non-ephemeral auth key.
 #   ubuntu_pro_token         Ubuntu Pro, for kernel fixes without a reboot.
 #   github_app_pem           The GitHub App's private key (.pem file).
