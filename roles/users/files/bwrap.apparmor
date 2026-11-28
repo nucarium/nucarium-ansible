@@ -1,3 +1,6 @@
+# Lets bwrap make the user namespaces Claude Code's sandbox nests, which
+# Ubuntu's own profile refuses. Only root and the agent user may run
+# /usr/bin/bwrap (the users role sets its mode).
 abi <abi/4.0>,
 include <tunables/global>
 profile bwrap /usr/bin/bwrap flags=(unconfined) {
