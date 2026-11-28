@@ -14,11 +14,26 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Pinned actions, narrow Robot App tokens, secrets only in jobs that name
+  # an environment and build nothing, releases only from main.
+  workflows:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: ruby .github/scripts/check-workflows.rb
+      - run: shellcheck .github/scripts/*.sh .github/scripts/test/*.sh
+      - run: sh .github/scripts/test/require-release-tag.test.sh
+      - run: sh .github/scripts/test/check-upstream-release.test.sh
+
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.13"
           cache: pip
