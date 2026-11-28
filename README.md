@@ -146,16 +146,20 @@ read, but it has not been run end to end on real hardware.
   session reaches by default, plus `sandbox_extra_allowed_domains`, unless
   their environment's `network` says none or full.
   Commands may write only their session's folder and where
-  `vars/sandbox.yml` says: the bare repositories in `~/workspace/.repos/`,
-  the package and build caches (`~/.cache`, pnpm's store and lock folders,
-  `~/go`, `~/.cargo`, `~/.m2`), `/tmp` and `/var/tmp`. A session's npm
-  cache, Corepack, Gradle home and wrangler logs are in `~/.cache/sandbox`.
-  Everything else in the home stays read-only, every dotfile included, and so
-  do `~/go/bin`, `~/.cargo/bin`, `~/.npm`, `~/.gradle`, `~/.rustup`,
-  `~/.cache/node/corepack`, and each bare repository's `hooks/`, `config`
-  and `FETCH_HEAD`, because a change to any of them would reach a program
-  that runs outside the sandbox. Install Rust toolchains and targets
-  outside a session, as `agent` over SSH. The rest of the nucleus is
+  `vars/sandbox.yml` says: each bare repository in `~/workspace/.repos/`
+  the playbook found or cloned, `~/.cache`, pnpm's store and lock
+  folders, `/tmp` and `/var/tmp`. A repository cloned since the playbook
+  last ran is read-only to commands until it runs again. A session's
+  tools keep their caches and homes in `~/.cache/sandbox`: npm's cache,
+  Corepack, Gradle, Go, Cargo and Maven, the caches of pip, uv and Poetry,
+  wrangler's logs, and whatever follows `XDG_CACHE_HOME`. Everything else in
+  the home stays read-only, every dotfile included, and so do `~/go`,
+  `~/.cargo`, `~/.m2`, `~/.npm`, `~/.gradle`, `~/.rustup`, the caches in
+  `~/.cache/node`, `~/.cache/go-build`, `~/.cache/pip`, `~/.cache/uv` and
+  `~/.cache/pypoetry`, and each bare repository's `hooks/`, `config` and
+  `FETCH_HEAD`, because a change to any of them would reach a program that
+  runs outside the sandbox. Install Rust toolchains and targets outside a
+  session, as `agent` over SSH. The rest of the nucleus is
   read-only too: other sessions' folders, and `AGENTS.md`, `CLAUDE.md`,
   `.mcp.json`, `.claude/` and `.seeds/` at its root, which every later
   session reads. No session loads `CLAUDE.local.md` or another instruction

@@ -34,39 +34,57 @@ claude_nucleated_notifications:
   - elicitation_response
 
 # A session's worktree keeps its git data in the bare repository, outside the
-# session folder, so the sandbox lets agents write to .repos/. Each bare
-# repository's hooks and config stay read-only: nucleated runs git there
+# session folder, so the sandbox lets agents write each bare repository the
+# box has: those in repos, in both places nucleate keeps a clone (in its
+# owner's folder from nucleate 0.12.0, at .repos/<name>.git before it), and
+# any other found in .repos when the playbook runs (claude_bare_find, the
+# claude role), such as one cloned by hand. Each repository's own folder,
+# not .repos or its owner's folder, so that none can be moved aside and
+# replaced by a copy without the protections below. A repository cloned
+# after the playbook ran is read-only to sandboxed commands until it runs
+# again. A found folder counts only with a name a repository can have.
+#
+# Each one's hooks and config stay read-only: nucleated runs git there
 # outside the sandbox, and a hook or a setting such as core.fsmonitor,
 # core.sshCommand or core.hooksPath would let an agent's command run
 # unconfined. So does its FETCH_HEAD, which a fetch in the bare repository
 # writes, outside the sandbox, and which no git in a session's worktree
 # writes (a worktree keeps its own); a link there would have that fetch
 # write elsewhere. packed-refs stays writable: deleting a branch or tag in a
-# session rewrites it. Both places nucleate keeps a clone are named: in its
-# owner's folder (nucleate 0.12.0 on), and at .repos/<name>.git (before it).
+# session rewrites it.
+claude_bare_name: '^((?![^/]*[.]git/)[A-Za-z0-9_][A-Za-z0-9_.-]*/)?[A-Za-z0-9_.-]+[.]git$'
+claude_bare_found: >-
+  {{ claude_bare_find.files | default([]) | map(attribute='path')
+  | map('regex_replace', '^' ~ ((nucleus_root ~ '/.repos/') | regex_escape), '')
+  | select('match', claude_bare_name) | list }}
+claude_bare_repos: >-
+  {{ ((repos | map('regex_replace', '^([^/]+)$', github_org ~ '/\1') | map('regex_replace', '$', '.git') | list)
+  + (repos | map('basename') | map('regex_replace', '$', '.git') | list)
+  + claude_bare_found) | unique | map('regex_replace', '^', nucleus_root ~ '/.repos/') | list }}
 claude_bare_protected: [hooks, config, FETCH_HEAD]
-claude_sandbox_deny_write: >-
-  {{ ((repos | map('regex_replace', '^([^/]+)$', github_org ~ '/\1') | list) + (repos | map('basename') | list))
-  | product(claude_bare_protected) | map('join', '.git/')
-  | map('regex_replace', '^', nucleus_root ~ '/.repos/') | list }}
+claude_sandbox_deny_write: "{{ claude_bare_repos | product(claude_bare_protected) | map('join', '/') | list }}"
 
 # Where sandboxed commands may write besides the session folder (the
 # folder a session starts in, which Claude Code's sandbox lets it write):
-# the bare repositories in the nucleus, the agent folders in
-# vars/sandbox.yml, the temp folders and pnpm's lock folders in the agent
-# user's runtime folder (made at login by the cloud_parity role). Not the
-# rest of the nucleus: no other session's folder, and none of the files
-# above every session's folder that Claude Code reads as instructions.
-# Nothing else in the home is writable.
+# the bare repositories above, the agent folders in vars/sandbox.yml, the
+# temp folders and pnpm's lock folders in the agent user's runtime folder
+# (made at login by the cloud_parity role). Not the rest of the nucleus: no
+# other session's folder, and none of the files above every session's
+# folder that Claude Code reads as instructions. Nothing else in the home is
+# writable.
 claude_pnpm_lock_dirs:
   - /run/user/{{ agent_uid }}/pnpm-dir-locks-{{ agent_uid }}
   - /run/user/{{ agent_uid }}/pnpm-modules-swaps-{{ agent_uid }}
   - /run/user/{{ agent_uid }}/pnpm-store-operation-locks-{{ agent_uid }}
 claude_sandbox_allow_write: >-
-  {{ [nucleus_root ~ '/.repos'] + (sandbox_agent_dirs | map('regex_replace', '^', '~/') | list)
+  {{ claude_bare_repos + (sandbox_agent_dirs | map('regex_replace', '^', '~/') | list)
   + ['/tmp', '/var/tmp'] + claude_pnpm_lock_dirs }}
 claude_sandbox_deny_in_allowed: >-
   {{ sandbox_agent_dirs_protected | map('regex_replace', '^', '~/') | list }}
+
+# The protected caches the claude role makes, and Corepack's own folder in
+# one of them, where Corepack outside a session keeps pnpm.
+claude_caches_made: "{{ (sandbox_caches_protected | map('regex_replace', '^', '.cache/') | list) + ['.cache/node/corepack'] }}"
 
 # Instruction files Claude Code would read in the folders above a session's
 # folder, which only the playbook writes: none is loaded
@@ -95,6 +113,18 @@ claude_sandbox_sockets:
   - /run/user/{{ agent_uid }}/gnupg
   - "{{ nucarium_agent_servers_run_dir }}"
   - /tmp/tmux-{{ agent_uid }}
+# Those of them that are only there once a program has made them, made at
+# every login (the claude role), as each program makes it, so that the
+# sandbox holds the folder itself: for a missing one it puts a stand-in
+# there while a command runs, in the way of podman, gpg or tmux started
+# outside the sandbox meanwhile. The user bus and systemd's are always
+# there, and the agent servers' while any server runs.
+claude_sandbox_socket_dirs:
+  - "%t/podman"
+  - "%t/containers"
+  - "%t/libpod"
+  - "%t/gnupg"
+  - /tmp/tmux-{{ agent_uid }}
 
 # podman and docker run inside the sandbox, where they do not work, unless
 # podman_outside_sandbox in group_vars/all.yml is true: then they run
@@ -102,10 +132,11 @@ claude_sandbox_sockets:
 # (every login, token and secret on the box).
 claude_sandbox_excluded: "{{ ['podman', 'docker'] if podman_outside_sandbox | default(false) | bool else [] }}"
 
-# The nucleus is writable, and every later session and the agent server read
-# these at its root as instructions, or run them as hooks and MCP servers:
-# .claude, .seeds, .mcp.json, AGENTS.md and CLAUDE.md. Read-only to sandboxed
-# commands, as a container environment has them in its own nucleus (the same
+# Every later session and the agent server read these at the nucleus's root
+# as instructions, or run them as hooks and MCP servers: .claude, .seeds,
+# .mcp.json, AGENTS.md and CLAUDE.md. Outside every folder sandboxed
+# commands may write, and denied as well, as a container environment has
+# them read-only in its own nucleus (the same
 # list, nucarium_nucleus_protected in vars/runtime.yml). The workspace role
 # makes each of them, since the sandbox can only hold what is there when a
 # session starts. nucleate's MCP server and hooks, and Claude Code itself,

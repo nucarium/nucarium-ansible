@@ -24,3 +24,23 @@ watch_worktree_actions: true
 watch_session_names: true
 podman_outside_sandbox: true
 npm_token_in_sessions: true
+# The bare repositories the playbook found in the nucleus besides those in
+# repos: one cloned from elsewhere, one of another owner and a .github
+# repository count; a folder in a repository, a name with a wildcard and a
+# hidden owner folder do not.
+claude_bare_find:
+  files:
+    - path: /home/agent/workspace/.repos/_/tool.git
+    - path: /home/agent/workspace/.repos/octo/lib.git
+    - path: /home/agent/workspace/.repos/octo/.github.git
+    - path: /home/agent/workspace/.repos/web.git/evil.git
+    - path: /home/agent/workspace/.repos/octo/a*b.git
+    - path: /home/agent/workspace/.repos/.hidden/x.git
+render_bare_found:
+  - /home/agent/workspace/.repos/_/tool.git
+  - /home/agent/workspace/.repos/octo/lib.git
+  - /home/agent/workspace/.repos/octo/.github.git
+render_bare_refused:
+  - /home/agent/workspace/.repos/web.git/evil.git
+  - /home/agent/workspace/.repos/octo/a*b.git
+  - /home/agent/workspace/.repos/.hidden/x.git

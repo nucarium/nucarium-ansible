@@ -7,8 +7,8 @@ environment with a GitHub identity of its own), a GITHUB_TOKEN the session
 already has is kept, and GH_TOKEN is the same. With none, both are empty.
 
 The packages token in ~/.npmrc is NODE_AUTH_TOKEN only when the hook is
-told --npm-token; with --sandbox the session's npm cache, Corepack, Gradle
-and wrangler logs are in folders of their own.
+told --npm-token; with --sandbox the caches and homes of the session's
+package and build tools are in folders of their own.
 """
 
 import json
@@ -19,8 +19,9 @@ import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SCRIPT = os.environ.get("SESSION_ENV_SCRIPT", os.path.join(HERE, "..", "roles", "claude", "files", "session-env.sh"))
-NAMES = ["GH_TOKEN", "GITHUB_TOKEN", "NODE_AUTH_TOKEN", "npm_config_cache", "COREPACK_HOME", "GRADLE_USER_HOME",
-         "WRANGLER_LOG_PATH"]
+NAMES = ["GH_TOKEN", "GITHUB_TOKEN", "NODE_AUTH_TOKEN", "XDG_CACHE_HOME", "npm_config_cache", "COREPACK_HOME",
+         "GRADLE_USER_HOME", "GOPATH", "GOCACHE", "CARGO_HOME", "MAVEN_OPTS", "MAVEN_USER_HOME", "PIP_CACHE_DIR",
+         "UV_CACHE_DIR", "POETRY_CACHE_DIR", "WRANGLER_LOG_PATH"]
 APP_TOKEN = "/run/agent-tokens/github"
 
 
@@ -77,11 +78,24 @@ class SessionEnv(unittest.TestCase):
     def test_sandboxed_tools_keep_their_caches_in_their_own_folders(self):
         home, found = self.session("--sandbox")
         self.assertEqual({n: found[n] for n in NAMES[3:]}, {
+            "XDG_CACHE_HOME": home + "/.cache/sandbox",
             "npm_config_cache": home + "/.cache/sandbox/npm",
             "COREPACK_HOME": home + "/.cache/sandbox/corepack",
             "GRADLE_USER_HOME": home + "/.cache/sandbox/gradle",
+            "GOPATH": home + "/.cache/sandbox/go",
+            "GOCACHE": home + "/.cache/sandbox/go-build",
+            "CARGO_HOME": home + "/.cache/sandbox/cargo",
+            "MAVEN_OPTS": "-Dmaven.repo.local=" + home + "/.cache/sandbox/m2/repository",
+            "MAVEN_USER_HOME": home + "/.cache/sandbox/m2",
+            "PIP_CACHE_DIR": home + "/.cache/sandbox/pip",
+            "UV_CACHE_DIR": home + "/.cache/sandbox/uv",
+            "POETRY_CACHE_DIR": home + "/.cache/sandbox/pypoetry",
             "WRANGLER_LOG_PATH": home + "/.cache/sandbox/wrangler/logs",
         })
+
+    def test_maven_options_already_set_are_kept(self):
+        home, found = self.session("--sandbox", MAVEN_OPTS="-Xmx2g")
+        self.assertEqual(found["MAVEN_OPTS"], "-Dmaven.repo.local=" + home + "/.cache/sandbox/m2/repository -Xmx2g")
 
     def test_outside_a_sandbox_the_tools_keep_their_own_folders(self):
         _, found = self.session()

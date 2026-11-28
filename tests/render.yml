@@ -318,7 +318,7 @@
     # whose sandbox fails must stop, not retry the command unconfined; podman
     # and docker run in it unless the box opts out (podman_outside_sandbox).
     # Agents may write only their session's folder, the folders named in
-    # vars/sandbox.yml, the bare repositories, the temp folders and pnpm's
+    # vars/sandbox.yml, each bare repository, the temp folders and pnpm's
     # lock folders: never the home itself, its dotfiles, the folders on their
     # PATH or that tools outside the sandbox run code from, the rest of the
     # nucleus, nor the bare repositories' hooks, config and FETCH_HEAD. They
@@ -333,13 +333,25 @@
           - render_sandbox.enabled is sameas true
           - render_sandbox.failIfUnavailable is sameas true
           - render_sandbox.allowUnsandboxedCommands is sameas false
-          - render_sandbox.filesystem.allowWrite == [nucleus_root ~ '/.repos'] + (sandbox_agent_dirs | map('regex_replace', '^', '~/') | list) + ['/tmp', '/var/tmp'] + claude_pnpm_lock_dirs
+          - render_sandbox.filesystem.allowWrite | reject('in', render_repo_roots) | list == (sandbox_agent_dirs | map('regex_replace', '^', '~/') | list) + ['/tmp', '/var/tmp'] + claude_pnpm_lock_dirs
           - render_sandbox.filesystem.allowWrite | select('match', '^~/?$') | list | length == 0
-          - render_sandbox.filesystem.allowWrite | select('match', '^~/[.]?(bashrc|profile|gitconfig|npmrc|claude|claude[.]json|docker|ssh|local/bin|local/share/fnm|config|npm|gradle|rustup|config/[.]wrangler)$') | list | length == 0
-          - render_sandbox.filesystem.allowWrite | select('match', '^' ~ (nucleus_root | regex_escape) ~ '(/[.]worktrees.*)?$') | list | length == 0
+          - render_sandbox.filesystem.allowWrite | select('match', '^~/[.]?(bashrc|profile|gitconfig|npmrc|claude|claude[.]json|docker|ssh|local/bin|local/share/fnm|config|npm|gradle|rustup|config/[.]wrangler|go|cargo|m2)(/.*)?$') | list | length == 0
+          - render_sandbox.filesystem.allowWrite | select('match', '^' ~ (nucleus_root | regex_escape) ~ '(/[.]worktrees.*|/[.]repos(/(?![^/]*[.]git$)[^/]+)?)?$') | list | length == 0
           - claude_pnpm_lock_dirs | select('match', '^/run/user/' ~ agent_uid ~ '/pnpm-') | list | length == 3
-          - "['~/go/bin', '~/.cargo/bin', '~/.cargo/config.toml', '~/.cache/node/corepack', '~/.local/state/nucleated'] | difference(render_sandbox.filesystem.denyWrite) | length == 0"
-          - render_sandbox.filesystem.denyWrite | select('search', '/[.]repos/') | list | length == 6 * (repos | length)
+          - "['~/.cache/node', '~/.cache/go-build', '~/.cache/pip', '~/.cache/uv', '~/.cache/pypoetry', '~/.local/state/nucleated'] | difference(render_sandbox.filesystem.denyWrite) | length == 0"
+          # Each bare repository may be written as its own folder, in its
+          # owner's folder or at .repos/<name>.git, but for its hooks, config
+          # and FETCH_HEAD; one found in the nucleus counts only with a name
+          # a repository can have.
+          - (render_bare + render_bare_flat) | difference(render_repo_roots) | length == 0
+          - render_repo_roots | reject('match', '^' ~ (nucleus_root | regex_escape) ~ '/[.]repos/([^/.][^/]*/)?[^/]+[.]git$') | list | length == 0
+          - render_repo_roots | product(['hooks', 'config', 'FETCH_HEAD']) | map('join', '/') | difference(render_sandbox.filesystem.denyWrite) | length == 0
+          - render_bare_found | default([]) | difference(render_repo_roots) | length == 0
+          - render_bare_refused | default([]) | intersect(render_sandbox.filesystem.allowWrite) | length == 0
+          # Nothing denied in a writable folder can be moved aside with the
+          # folder it is in: each is directly in one the sandbox lets
+          # commands write, which is where the sandbox mounts that one.
+          - render_movable == []
           - (render_sandbox.excludedCommands | default([])) == (['podman', 'docker'] if podman_outside_sandbox | default(false) else [])
           # The agent user's service sockets: the user bus, systemd's, Podman's
           # and the agent servers' tmux sockets, in neither direction.
@@ -406,6 +418,10 @@
           - /run/user/{{ agent_uid }}/agent-servers
           - /tmp/tmux-{{ agent_uid }}
         render_bare: "{{ repos | map('regex_replace', '^([^/]+)$', github_org ~ '/\\1') | map('regex_replace', '^(.*)$', nucleus_root ~ '/.repos/\\1.git') | list }}"
+        render_repo_roots: "{{ render_sandbox.filesystem.allowWrite | select('search', '^' ~ (nucleus_root | regex_escape) ~ '/[.]repos/') | list }}"
+        render_movable: >-
+          {% set ns = namespace(out=[]) %}{% for deny in render_sandbox.filesystem.denyWrite %}{% for root in render_sandbox.filesystem.allowWrite
+          if deny.startswith(root ~ '/') and (deny | dirname) not in render_sandbox.filesystem.allowWrite %}{% set ns.out = ns.out + [deny] %}{% endfor %}{% endfor %}{{ ns.out }}
         render_bare_flat: "{{ repos | map('basename') | map('regex_replace', '^(.*)$', nucleus_root ~ '/.repos/\\1.git') | list }}"
         render_secret_logins: >-
           {{ environments | rejectattr('name', 'in', nucarium_container_envs) | selectattr('secret_variables', 'defined') | selectattr('secret_variables')

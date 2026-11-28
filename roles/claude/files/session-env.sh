@@ -21,12 +21,17 @@
 # from Podman secrets.
 #
 # --sandbox (sessions on the host, whose commands run in Claude Code's
-# sandbox): npm's cache, Corepack's copies of pnpm, Gradle's home and
-# wrangler's logs in folders of the session tools' own under
-# ~/.cache/sandbox. The usual ones (~/.npm, ~/.cache/node/corepack,
-# ~/.gradle, ~/.config/.wrangler) are read-only to sandboxed commands
-# (vars/sandbox.yml), since programs outside the sandbox run code from
-# them: npx for an MCP server, pnpm or gradle run by a person on the box.
+# sandbox): the caches and homes of the session's package and build tools
+# in folders of their own under ~/.cache/sandbox: npm's cache, Corepack's
+# copies of pnpm, Gradle's, Go's, Cargo's and Maven's homes, the caches of
+# pip, uv and Poetry, wrangler's logs, and any other tool's that follows
+# XDG_CACHE_HOME. The usual ones (~/.npm, ~/.cache/node, ~/.gradle, ~/go,
+# ~/.cargo, ~/.m2, ~/.cache/go-build, ~/.cache/pip, ~/.cache/uv,
+# ~/.cache/pypoetry, ~/.config/.wrangler) are read-only to sandboxed
+# commands (vars/sandbox.yml), since programs outside the sandbox run code
+# from them: npx for an MCP server, and pnpm, gradle, cargo, go, mvn, pip or
+# poetry run by a person on the box. Cargo still reads ~/.cargo/config.toml,
+# which is in a folder above every session's.
 #
 # --npm-token: the GitHub Packages token in ~/.npmrc as NODE_AUTH_TOKEN too,
 # for repositories whose own .npmrc names that variable
@@ -61,9 +66,18 @@ export PATH="$PATH:$HOME/go/bin:$HOME/.cargo/bin"
 ENVEOF
   if [ -n "$sandbox" ]; then
     cat >> "$CLAUDE_ENV_FILE" <<'ENVEOF'
+export XDG_CACHE_HOME="$HOME/.cache/sandbox"
 export npm_config_cache="$HOME/.cache/sandbox/npm"
 export COREPACK_HOME="$HOME/.cache/sandbox/corepack"
 export GRADLE_USER_HOME="$HOME/.cache/sandbox/gradle"
+export GOPATH="$HOME/.cache/sandbox/go"
+export GOCACHE="$HOME/.cache/sandbox/go-build"
+export CARGO_HOME="$HOME/.cache/sandbox/cargo"
+export MAVEN_OPTS="-Dmaven.repo.local=$HOME/.cache/sandbox/m2/repository${MAVEN_OPTS:+ $MAVEN_OPTS}"
+export MAVEN_USER_HOME="$HOME/.cache/sandbox/m2"
+export PIP_CACHE_DIR="$HOME/.cache/sandbox/pip"
+export UV_CACHE_DIR="$HOME/.cache/sandbox/uv"
+export POETRY_CACHE_DIR="$HOME/.cache/sandbox/pypoetry"
 export WRANGLER_LOG_PATH="$HOME/.cache/sandbox/wrangler/logs"
 ENVEOF
   fi
