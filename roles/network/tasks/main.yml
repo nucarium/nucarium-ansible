@@ -14,15 +14,8 @@
   changed_when: false
   failed_when: false
 
-- name: Join the tailnet with the agent-box tag
-  ansible.builtin.command: >-
-    tailscale up --auth-key={{ secrets.tailscale_auth_key }}
-    --advertise-tags={{ tailscale_tag }} --hostname={{ inventory_hostname }}
-  no_log: true
-  changed_when: true
-  when:
-    - secrets.tailscale_auth_key is defined
-    - network_ts.rc != 0 or (network_ts.stdout | from_json).BackendState != 'Running'
+- name: Join the tailnet
+  ansible.builtin.import_tasks: join.yml
 
 - name: Keep Tailscale itself updated
   ansible.builtin.command: tailscale set --auto-update

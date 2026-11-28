@@ -24,6 +24,9 @@ read, but it has not been run end to end on real hardware.
   alone.
 - **An encrypted disk that unlocks by itself.** The TPM holds the disk key, so
   the box restarts unattended after a power cut. The passphrase still works.
+  The key is bound to PCR 7, the Secure Boot state, alone (`tpm_pcr_ids`):
+  PCRs 8 and 9 change with every kernel or GRUB update, after which the box
+  would stop at the passphrase prompt.
 - **Tailscale only.** The firewall admits your tailnet and, as a fallback, SSH
   from your own network. The box is tagged so it cannot open connections to
   your other devices.
@@ -275,7 +278,7 @@ Roles run in this order. Each has a tag of the same name.
 | Role | Does |
 |---|---|
 | `base` | Updates, packages, time zone, no sleep, automatic security updates, file-watcher limits, TRIM through the encryption layer, Ubuntu Pro and Livepatch |
-| `tpm` | Binds the disk key to the TPM, saves a disk-header backup to `out/` on your workstation, sets the boot-menu password, and reboots to prove the unattended unlock |
+| `tpm` | Stops unless Secure Boot is on and `secret_refs.grub_password` is given (a box with no boot-menu password sets `grub_password_required: false`). Binds the disk key to the TPM, saves a disk-header backup to `out/` on your workstation, sets the boot-menu password (its hash root's alone), removes the disk passphrase from the copies the installer leaves in `/var/log/installer` and cloud-init's folders, and reboots to prove the unattended unlock |
 | `network` | Tailscale (tagged), SSH hardening, firewall |
 | `nut` | UPS monitoring and the low-battery shutdown. Skipped when `nut_enabled` is false |
 | `users` | The `agent` and `broker` users, the folder the broker hands tokens over in (`/run/agent-tokens`), and the sandbox check: a bwrap inside a bwrap as the agent user, as Claude Code's sandbox runs. If AppArmor blocks it, installs the recipe's own bwrap profile in place of Ubuntu's `bwrap-userns-restrict` and checks again |
@@ -492,7 +495,9 @@ committed to your copy of it.
   GitHub App's one-hour tokens. A container environment has only its own
   folder of it, `/run/agent-tokens/environments/<name>`, with a GitHub
   token for its own repositories. The backup
-  credentials are root's, in `/etc/restic/env`. The packages token is in
+  credentials are root's, in `/etc/restic/env`, each value quoted so that
+  sourcing the file runs nothing. The disk passphrase is removed from the
+  copies the installer leaves on the box. The packages token is in
   `~agent/.npmrc`, which is why it can only download; a container
   environment has it in `/etc/nucarium/box/npmrc` for npm and as the agent
   user's Podman secret `nucarium-npm-token`, which every process in the

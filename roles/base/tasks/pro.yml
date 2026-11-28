@@ -1,0 +1,13 @@
+---
+# The token reaches pro on its standard input, as an attach config ("-" is
+# standard input), never in its arguments, which every user on the box can
+# read while it runs.
+- name: Attach Ubuntu Pro
+  ansible.builtin.command:
+    argv: [pro, attach, --attach-config, "-"]
+    stdin: "{{ {'token': secrets.ubuntu_pro_token} | to_json }}"
+  no_log: true
+  changed_when: true
+  when:
+    - secrets.ubuntu_pro_token is defined
+    - not (base_pro_status.stdout | from_json).attached

@@ -2,6 +2,14 @@
 # Runs before anything reboots the box: until the TPM holds the disk key, a
 # reboot stops at a passphrase prompt on the console.
 
+- name: Install mokutil, which reads the Secure Boot state
+  ansible.builtin.apt:
+    name: mokutil
+    state: present
+
+- name: Check what the TPM binding rests on
+  ansible.builtin.import_tasks: checks.yml
+
 - name: Find the encrypted partition
   ansible.builtin.shell: |
     set -o pipefail
@@ -33,9 +41,25 @@
   check_mode: false
   changed_when: false
 
+# A box bound before, to other PCRs than tpm_pcr_ids, keeps its binding
+# until it is replaced by hand: the run stops and says how.
+- name: Stop if the disk is bound to other PCRs than tpm_pcr_ids
+  ansible.builtin.assert:
+    that:
+      - tpm_bound_pcrs | length == 0 or tpm_bound_pcrs | unique == [tpm_pcr_ids]
+    fail_msg: >-
+      The disk key is bound to the TPM with PCRs {{ tpm_bound_pcrs | unique | join(' and ') }},
+      and tpm_pcr_ids is "{{ tpm_pcr_ids }}". To bind it to the new ones, on
+      the box: sudo clevis luks list -d /dev/{{ tpm_luks.stdout }} for the
+      slot, sudo clevis luks unbind -d /dev/{{ tpm_luks.stdout }} -s SLOT,
+      then run the playbook again and watch the console as it reboots.
+    quiet: true
+  vars:
+    tpm_bound_pcrs: "{{ tpm_bindings.stdout | regex_findall('\"pcr_ids\":\"([0-9,]+)\"') }}"
+
 - name: Bind the disk key to the TPM
   ansible.builtin.command: >-
-    clevis luks bind -y -k - -d /dev/{{ tpm_luks.stdout }} tpm2 '{"pcr_ids":"7"}'
+    clevis luks bind -y -k - -d /dev/{{ tpm_luks.stdout }} tpm2 {{ {'pcr_ids': tpm_pcr_ids} | to_json | quote }}
   args:
     stdin: "{{ secrets.luks_passphrase }}"
     stdin_add_newline: false
@@ -110,11 +134,44 @@
     - name: Set the boot-menu password
       ansible.builtin.blockinfile:
         path: /etc/grub.d/40_custom
+        mode: "0700"
         block: |
           set superusers="admin"
           password_pbkdf2 admin {{ tpm_grub_hash.stdout }}
+      no_log: true
       when: tpm_grub_set.stdout == "0"
       notify: Update the boot menu
+
+    # The script holds the password's hash, so only root reads it. grub-mkconfig
+    # keeps the boot menu it writes from it root's alone too.
+    - name: Let only root read the boot-menu password's hash
+      ansible.builtin.file:
+        path: /etc/grub.d/40_custom
+        mode: "0700"
+
+# The installer keeps copies of its settings, the disk passphrase among
+# them, in its logs and cloud-init's folders.
+- name: Install the scrubber for the installer's copies of the passphrase
+  ansible.builtin.copy:
+    src: scrub-secret
+    dest: /usr/local/sbin/scrub-secret
+    mode: "0700"
+
+- name: Remove the disk passphrase from what the installer left
+  ansible.builtin.command:
+    argv:
+      - /usr/local/sbin/scrub-secret
+      - /var/log/installer
+      - /var/lib/cloud
+      - /etc/cloud
+      - /var/log/cloud-init.log
+      - /var/log/cloud-init-output.log
+    stdin: "{{ secrets.luks_passphrase }}"
+    stdin_add_newline: false
+  register: tpm_scrub
+  changed_when: tpm_scrub.stdout | length > 0
+  no_log: true
+  when: secrets.luks_passphrase is defined
 
 - name: Apply boot changes now
   ansible.builtin.meta: flush_handlers

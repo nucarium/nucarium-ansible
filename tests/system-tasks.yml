@@ -1,0 +1,38 @@
+---
+# Runs a few of the system roles' task files on your workstation, with
+# stand-ins on PATH for the programs they run on a box (tailscale, pro,
+# mokutil), so tests/test_system_tasks.py can check what those programs
+# were given and what the tasks wrote. Each part has a tag; the test gives
+# its values with -e. Nothing connects to a box.
+#
+#   ansible-playbook tests/system-tasks.yml --tags tailscale -e stub_bin=... -e ...
+- name: Run system task files locally
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  become: false
+  vars_files:
+    - ../roles/tpm/defaults/main.yml
+  environment:
+    PATH: "{{ stub_bin }}:{{ lookup('ansible.builtin.env', 'PATH') }}"
+  vars:
+    tailscale_tag: tag:agent-box
+    # What the tasks before each part found on the box.
+    network_ts: {rc: 1, stdout: ""}
+    base_pro_status: {rc: 0, stdout: '{"attached": false}'}
+  tasks:
+    - name: Join the tailnet
+      ansible.builtin.import_tasks: ../roles/network/tasks/join.yml
+      tags: tailscale
+
+    - name: Attach Ubuntu Pro
+      ansible.builtin.import_tasks: ../roles/base/tasks/pro.yml
+      tags: pro
+
+    - name: Write the backup credentials
+      ansible.builtin.import_tasks: ../roles/day2/tasks/restic-credentials.yml
+      tags: restic
+
+    - name: Check what the TPM binding rests on
+      ansible.builtin.import_tasks: ../roles/tpm/tasks/checks.yml
+      tags: tpm
