@@ -11,32 +11,41 @@
 # the sandbox, so a write there would let a command escape it. Add a folder
 # here only if nothing outside the sandbox runs code from it.
 #
-# Besides these, a session may write its own folder, the nucleus (the bare
-# repositories hold every session's git data), /tmp, /var/tmp and pnpm's lock
-# folders in the agent user's runtime folder.
+# Besides these, a session may write its own folder, the bare repositories
+# in the nucleus, /tmp, /var/tmp and pnpm's lock folders in the agent user's
+# runtime folder.
+#
+# Not here, so read-only, though tools write them: the folders programs
+# outside the sandbox run code from. npx keeps the packages it runs, an MCP
+# server's among them, in ~/.npm; Gradle runs ~/.gradle/init.d; rustup's
+# proxies in ~/.cargo/bin run the toolchains in ~/.rustup; wrangler keeps
+# its sign-in in ~/.config/.wrangler. A session's npm cache, Gradle home and
+# wrangler logs are in ~/.cache/sandbox instead (session-env.sh, the claude
+# role), and Rust toolchains and targets are installed outside a session.
 sandbox_agent_dirs:
   - .cache
-  - .npm
   - .local/share/pnpm
   - .local/state
   - go
   - .cargo
-  - .rustup
   - .m2
-  - .gradle
-  - .config/.wrangler
 
 # Read-only inside those folders: the ones on PATH and the configuration that
 # names programs to run. go/bin and .cargo/bin are on the agents' PATH, which
 # commands excluded from the sandbox (podman, docker) inherit, so a binary
-# written there could run unsandboxed. The nucleate download cache is
-# unpacked by the playbook. nucleated's state holds the spool its hooks write
-# session events to, and what it reports to Watch: a sandboxed command that
-# could write it could report sessions that never happened.
+# written there could run unsandboxed. Corepack keeps the pnpm that pnpm
+# outside a session runs in .cache/node/corepack; a session's Corepack uses
+# .cache/sandbox/corepack. The nucleate download cache is unpacked by the
+# playbook. nucleated's state holds the spool its hooks write session events
+# to, and what it reports to Watch: a sandboxed command that could write it
+# could report sessions that never happened. Each is made before any session
+# starts (the cloud_parity, claude and workspace roles), since the sandbox
+# can only hold what is there.
 sandbox_agent_dirs_protected:
   - go/bin
   - .cargo/bin
   - .cargo/config
   - .cargo/config.toml
+  - .cache/node/corepack
   - .cache/nucarium
   - .local/state/nucleated

@@ -49,6 +49,29 @@
         loop_var: env
         label: "{{ env.name }}"
 
+    # Read-only to sandboxed commands (vars/sandbox.yml), so made before any
+    # session starts: the sandbox can only hold what is there. A link a
+    # sandboxed command left in its place goes first.
+    - name: Look at Corepack's folder and the one it is in
+      ansible.builtin.stat:
+        path: "{{ agent_home }}/{{ item }}"
+      loop: [.cache/node, .cache/node/corepack]
+      register: claude_corepack
+
+    - name: Remove a link in the place of either
+      ansible.builtin.file:
+        path: "{{ item.stat.path }}"
+        state: absent
+      loop: "{{ claude_corepack.results | selectattr('stat.islnk', 'defined') | selectattr('stat.islnk') | list }}"
+      loop_control:
+        label: "{{ item.item }}"
+
+    - name: Create Corepack's folder
+      ansible.builtin.file:
+        path: "{{ agent_home }}/.cache/node/corepack"
+        state: directory
+        mode: "0755"
+
     # On the host the sandbox keeps each command in; in a container the
     # container does, and the sandbox is off inside it.
     - name: Install each login's settings (sandbox, update channel, deny rules, hooks)
@@ -115,6 +138,20 @@
         loop_var: env
         label: "{{ env.name }}"
       when: (playbook_dir ~ '/agent-context/CLAUDE.md') is file
+
+    # A container environment's container gets its login's CLAUDE.md
+    # read-only, and does not start without one (agent-env-start): an empty
+    # one when agent-context/ has none, in place of whatever is there.
+    - name: Give each container environment's login a CLAUDE.md
+      ansible.builtin.copy:
+        content: ""
+        dest: "{{ env_config_dir }}/CLAUDE.md"
+        mode: "0644"
+      loop: "{{ environments | selectattr('name', 'in', nucarium_container_envs) | list }}"
+      loop_control:
+        loop_var: env
+        label: "{{ env.name }}"
+      when: not (playbook_dir ~ '/agent-context/CLAUDE.md') is file
 
     - name: Install skills for each login
       ansible.builtin.copy:

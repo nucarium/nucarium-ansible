@@ -1,7 +1,9 @@
 ---
 # A second shape to render: two Claude logins, a repository from another
 # owner, Watch switched off, no UPS,
-# the box's own notifier with a token, and worktree actions on.
+# the box's own notifier with a token, and worktree actions on. podman and
+# docker run outside the sandbox, and sessions get the packages token as a
+# variable.
 environments:
   - name: main
     capacity: 8
@@ -20,3 +22,5 @@ secret_refs:
   box_notify_token: op://Infra/agentbox/notify-token
 watch_worktree_actions: true
 watch_session_names: true
+podman_outside_sandbox: true
+npm_token_in_sessions: true
