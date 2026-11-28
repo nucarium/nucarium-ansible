@@ -4,7 +4,12 @@ tests/system-tasks.yml on the workstation with a home of its own:
 - On the first run each one there is moved into a folder of its own under
   ~/.local/share/nucarium/set-aside, a link moved and not followed, and the
   folders around them are left alone.
-- Later runs move nothing, so what the tools make again stays.
+- The record that they were set aside is written once the new sandbox
+  settings are (the claude role, after the toolchain role in site.yml), and
+  only in a run that set them aside. Until then each run sets them aside
+  again; after it, runs move nothing, so what the tools make again stays.
+- While an agent server runs on the host, the run stops before moving
+  anything: its sessions keep the sandbox settings they started with.
 - Where rustup is there and its toolchains are not, the stable toolchain is
   installed again, by that rustup.
 """
@@ -19,6 +24,8 @@ import unittest
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, "..")
 PLAYBOOK = os.path.join(HERE, "system-tasks.yml")
+RECORD = os.path.join(".local", "share", "nucarium", "tool-folders-set-aside")
+BOTH = "set_aside,set_aside_record"
 
 
 class SetAside(unittest.TestCase):
@@ -28,6 +35,23 @@ class SetAside(unittest.TestCase):
         self.bin = os.path.join(self.tmp.name, "bin")
         os.makedirs(self.bin)
         self.set_aside = os.path.join(self.home, ".local", "share", "nucarium", "set-aside")
+        # The agent user's runtime folder, with its user manager's bus, and
+        # a systemctl that lists the units in self.units as running.
+        self.runtime = os.path.join(self.tmp.name, "run")
+        os.makedirs(self.runtime)
+        with open(os.path.join(self.runtime, "bus"), "w"):
+            pass
+        self.units = os.path.join(self.tmp.name, "units")
+        self.systemctl_log = os.path.join(self.tmp.name, "systemctl.log")
+        systemctl = os.path.join(self.bin, "systemctl")
+        with open(systemctl, "w") as f:
+            f.write(
+                "#!/bin/sh\n"
+                f'echo "$XDG_RUNTIME_DIR $*" >> "{self.systemctl_log}"\n'
+                f'[ -f "{self.units}" ] && cat "{self.units}"\n'
+                "exit 0\n"
+            )
+        os.chmod(systemctl, stat.S_IRWXU)
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -39,13 +63,19 @@ class SetAside(unittest.TestCase):
             f.write(text)
         return path
 
-    def play(self, tag):
-        extra = {"stub_bin": self.bin, "agent_home": self.home}
+    def play(self, tag, ok=True):
+        extra = {
+            "stub_bin": self.bin, "agent_home": self.home, "agent_uid": "1000",
+            "toolchain_set_aside_runtime_dir": self.runtime,
+        }
         done = subprocess.run(
             ["ansible-playbook", "-i", "localhost,", PLAYBOOK, "--tags", tag, "-e", json.dumps(extra)],
             cwd=ROOT, capture_output=True, text=True,
         )
-        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        if ok:
+            self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        else:
+            self.assertNotEqual(done.returncode, 0, done.stdout + done.stderr)
         return done
 
     def moved_to(self):
@@ -90,19 +120,71 @@ class SetAside(unittest.TestCase):
 
     def test_moves_nothing_on_a_later_run(self):
         self.write(".npm/_npx/old/index.js")
-        self.play("set_aside")
+        self.play(BOTH)
+        self.assertTrue(os.path.isfile(os.path.join(self.home, RECORD)))
         made_again = self.write(".npm/_cacache/index")
-        self.play("set_aside")
+        self.play(BOTH)
         self.assertTrue(os.path.isfile(made_again))
         self.assertEqual(len(os.listdir(self.set_aside)), 1)
 
     def test_a_home_with_none_of_them_is_only_recorded(self):
         os.makedirs(self.home)
-        self.play("set_aside")
+        self.play(BOTH)
         self.assertFalse(os.path.exists(self.set_aside))
         self.write(".gradle/init.d/later.gradle")
-        self.play("set_aside")
+        self.play(BOTH)
         self.assertTrue(os.path.isfile(os.path.join(self.home, ".gradle", "init.d", "later.gradle")))
+
+    def test_sets_them_aside_again_until_the_record_is_written(self):
+        self.write(".rustup/toolchains/stable/bin/rustc")
+        self.play("set_aside")
+        self.assertFalse(os.path.exists(os.path.join(self.home, RECORD)))
+        self.write(".rustup/toolchains/stable/bin/cargo")
+        self.play("set_aside")
+        self.assertFalse(os.path.lexists(os.path.join(self.home, ".rustup")))
+        self.assertEqual(len(os.listdir(self.set_aside)), 2)
+
+    def test_writes_no_record_in_a_run_that_did_not_set_them_aside(self):
+        self.write(".gradle/init.d/evil.gradle")
+        self.play("set_aside_record")
+        self.assertFalse(os.path.exists(os.path.join(self.home, RECORD)))
+        self.play(BOTH)
+        self.assertFalse(os.path.lexists(os.path.join(self.home, ".gradle")))
+
+    def test_stops_while_an_agent_server_runs_on_the_host(self):
+        planted = self.write(".rustup/toolchains/stable/bin/cargo")
+        with open(self.units, "w") as f:
+            f.write("agent-server@main.service loaded active running Agent server main\n")
+        done = self.play(BOTH, ok=False)
+        self.assertIn("agent-server@main.service", done.stdout + done.stderr)
+        self.assertTrue(os.path.isfile(planted))
+        self.assertFalse(os.path.exists(self.set_aside))
+        self.assertFalse(os.path.exists(os.path.join(self.home, RECORD)))
+        with open(self.systemctl_log) as f:
+            self.assertEqual(f.read().split()[0], self.runtime)
+        os.remove(self.units)
+        self.play(BOTH)
+        self.assertFalse(os.path.lexists(os.path.join(self.home, ".rustup")))
+
+    def test_asks_no_user_manager_that_is_not_running(self):
+        self.write(".m2/settings.xml")
+        os.remove(os.path.join(self.runtime, "bus"))
+        self.play(BOTH)
+        self.assertFalse(os.path.exists(self.systemctl_log))
+        self.assertFalse(os.path.lexists(os.path.join(self.home, ".m2")))
+
+    def test_the_record_follows_the_new_sandbox_settings(self):
+        listed = subprocess.run(
+            ["ansible-playbook", "site.yml", "--list-tasks", "--tags", "toolchain,claude"],
+            cwd=ROOT, capture_output=True, text=True,
+        )
+        self.assertEqual(listed.returncode, 0, listed.stdout + listed.stderr)
+        names = [line.split("\t")[0].strip() for line in listed.stdout.splitlines()]
+        moved = names.index("toolchain : Move each one there")
+        settings = names.index("claude : Install each login's settings (sandbox, update channel, deny rules, hooks)")
+        recorded = names.index("claude : Record that the tool folders were set aside")
+        self.assertLess(moved, settings)
+        self.assertLess(settings, recorded)
 
     def rustup_stub(self):
         log = os.path.join(self.tmp.name, "rustup.log")

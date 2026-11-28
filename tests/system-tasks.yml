@@ -1,8 +1,8 @@
 ---
 # Runs a few of the system roles' task files on your workstation, with
 # stand-ins on PATH for the programs they run on a box (tailscale, pro,
-# mokutil, clevis), so tests/test_system_tasks.py can check what those programs
-# were given and what the tasks wrote. Each part has a tag; the test gives
+# mokutil, clevis, systemctl), so tests/test_system_tasks.py can check what
+# those programs were given and what the tasks wrote. Each part has a tag; the test gives
 # its values with -e. Nothing connects to a box.
 #
 #   ansible-playbook tests/system-tasks.yml --tags tailscale -e stub_bin=... -e ...
@@ -13,6 +13,7 @@
   become: false
   vars_files:
     - ../roles/tpm/defaults/main.yml
+    - ../vars/sandbox.yml
   environment:
     PATH: "{{ stub_bin }}:{{ lookup('ansible.builtin.env', 'PATH') }}"
   vars:
@@ -45,6 +46,10 @@
     - name: Set aside the tool folders sessions could write before
       ansible.builtin.import_tasks: ../roles/toolchain/tasks/set-aside.yml
       tags: set_aside
+
+    - name: Record that they were set aside
+      ansible.builtin.import_tasks: ../tasks/tool-folders-record.yml
+      tags: set_aside_record
 
     - name: Install Rust's toolchain again where it was set aside
       ansible.builtin.import_tasks: ../roles/cloud_parity/tasks/rust-toolchain.yml

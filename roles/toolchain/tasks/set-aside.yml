@@ -9,9 +9,16 @@
 # nothing a session left in one runs outside the sandbox. The tools make
 # them again as they need them, and the cloud_parity role installs Rust's
 # toolchain again. A link in the place of one is moved, not followed.
+#
+# A session keeps the sandbox settings it started with, and the claude role
+# writes the new ones later in the run. So the run stops here while an agent
+# server runs on the host, and the record that they were set aside is
+# written only after the new settings are (tasks/tool-folders-record.yml,
+# from the claude role); until then every run sets them aside again.
 - name: Set aside the tool folders sessions could write
   vars:
-    toolchain_set_aside_record: "{{ agent_home }}/.local/share/nucarium/tool-folders-set-aside"
+    toolchain_set_aside_record: "{{ agent_home }}/{{ tool_folders_record }}"
+    toolchain_set_aside_runtime_dir: /run/user/{{ agent_uid }}
     toolchain_set_aside_dirs:
       - .npm
       - .cache/node
@@ -31,6 +38,46 @@
         path: "{{ toolchain_set_aside_record }}"
         get_checksum: false
       register: toolchain_set_aside
+
+    # With no user manager running there is no bus, and no agent server.
+    - name: Look for the agent user's user manager
+      ansible.builtin.stat:
+        path: "{{ toolchain_set_aside_runtime_dir }}/bus"
+        get_checksum: false
+      register: toolchain_set_aside_bus
+      when: not toolchain_set_aside.stat.exists
+
+    - name: List the agent servers running on the host
+      ansible.builtin.command:
+        argv:
+          - systemctl
+          - --user
+          - list-units
+          - agent-server@*
+          - --state=active,activating,deactivating,reloading
+          - --plain
+          - --no-legend
+      environment:
+        XDG_RUNTIME_DIR: "{{ toolchain_set_aside_runtime_dir }}"
+      register: toolchain_set_aside_servers
+      check_mode: false
+      changed_when: false
+      when:
+        - not toolchain_set_aside.stat.exists
+        - toolchain_set_aside_bus.stat.exists
+
+    - name: Stop while an agent server runs
+      vars:
+        toolchain_set_aside_running: "{{ toolchain_set_aside_servers.stdout_lines | default([]) | map('split') | map('first') | list }}"
+      ansible.builtin.fail:
+        msg: >-
+          Stop the agent servers on the host before this run, as {{ agent_user | default('the agent user') }}:
+          systemctl --user stop {{ toolchain_set_aside_running | join(' ') }}.
+          End any claude session started by hand too. Then run the playbook
+          again, and start them after it.
+      when:
+        - not toolchain_set_aside.stat.exists
+        - toolchain_set_aside_running | length > 0
 
     - name: Look for each of them
       ansible.builtin.stat:
@@ -73,16 +120,7 @@
               Moved {{ toolchain_set_aside_found.results | selectattr('stat.exists') | map(attribute='item') | join(', ') }}
               to {{ toolchain_set_aside_dir }}.
 
-    - name: Create the folder the record is in
-      ansible.builtin.file:
-        path: "{{ toolchain_set_aside_record | dirname }}"
-        state: directory
-        mode: "0755"
-      when: not toolchain_set_aside.stat.exists
-
-    - name: Record that they were set aside
-      ansible.builtin.copy:
-        content: "Set aside once; see roles/toolchain/tasks/set-aside.yml.\n"
-        dest: "{{ toolchain_set_aside_record }}"
-        mode: "0644"
+    - name: Remember that this run set them aside
+      ansible.builtin.set_fact:
+        toolchain_tool_folders_set_aside: true
       when: not toolchain_set_aside.stat.exists

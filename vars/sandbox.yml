@@ -65,3 +65,8 @@ sandbox_bare_protected:
   hooks: directory
   config: kept-file
   FETCH_HEAD: file
+
+# The record that the tool folders sandboxed commands could write under
+# earlier recipes have been set aside (roles/toolchain/tasks/set-aside.yml),
+# in the agent user's home, where no sandboxed command may write.
+tool_folders_record: .local/share/nucarium/tool-folders-set-aside

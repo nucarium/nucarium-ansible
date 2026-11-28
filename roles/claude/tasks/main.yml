@@ -174,6 +174,9 @@
         loop_var: env
         label: "{{ env.name }}"
 
+    - name: Record that the tool folders were set aside, now the settings keep them read-only
+      ansible.builtin.import_tasks: ../../../tasks/tool-folders-record.yml
+
     # Where earlier versions of the recipe kept the hook, which the agent
     # user could rewrite. Every login's settings now name the one above.
     - name: Remove the earlier copy of the session-environment hook
