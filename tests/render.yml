@@ -947,7 +947,10 @@
     # file, in its own folder. One with repos of its own offers those. Each
     # checks new worktrees out in .worktrees, which the container can
     # write: it has .seeds, where they are checked out on the host,
-    # read-only.
+    # read-only. Sandboxed commands on the host may not read that folder,
+    # or they could lock each new checkout's folder there before the
+    # container's nucleate does: neither it nor the whole nucleus is
+    # readable in any host environment's settings.
     - name: Check each against the environment's nucleus and its repositories
       ansible.builtin.assert:
         that:
@@ -957,10 +960,18 @@
           - (item.stdout | from_json).github_token_file == ('/etc/nucarium/environments/' ~ item.env.name ~ '/box/github-token' if env_github else '/run/agent-tokens/github')
           - render_repos == env_repos | map('regex_replace', '^([^/]+)$', github_org ~ '/\\1') | map('regex_replace', '^(.*)$', 'https://github.com/\\1.git') | list
           - render_expected_repos is not defined or render_repos == render_expected_repos[item.env.name]
+          - render_checkouts_readable == []
         quiet: true
       vars:
         env: "{{ item.env }}"
         render_repos: "{{ lookup('ansible.builtin.file', render_dir ~ '/' ~ item.env.name ~ '.repos').split('\n') | select | list }}"
+        render_toml: "{{ item.stdout | from_json }}"
+        # The host environments whose sandboxed commands could read it.
+        render_checkouts_readable: >-
+          {% set ns = namespace(out=[]) %}{% for host in environments | rejectattr('name', 'in', nucarium_container_envs) %}{% set denied
+          = (lookup('ansible.builtin.file', render_dir ~ '/' ~ host.name ~ '.settings.json') | from_json).sandbox.filesystem.denyRead %}{% if
+          render_toml.root not in denied and (render_toml.root ~ '/' ~ render_toml.checkouts) not in denied %}{% set ns.out = ns.out + [host.name]
+          %}{% endif %}{% endfor %}{{ ns.out }}
       loop: "{{ render_nucleate.results }}"
       loop_control:
         label: "{{ item.env.name }}"

@@ -87,6 +87,21 @@
         loop_var: outer
         label: "{{ outer.0.name }}: {{ outer.1 }}"
 
+    # Sandboxed commands on the host may not read it (the claude role), and
+    # the sandbox holds a folder only if it is there when a session starts:
+    # in place of a missing one it would put a stand-in, in the way of the
+    # container's nucleate, which would otherwise make it itself. Private to
+    # the agent user, as nucleate makes it.
+    - name: Create the folder each one's nucleate checks new worktrees out in
+      ansible.builtin.file:
+        path: "{{ env_nucleus }}/{{ nucarium_container_checkouts }}"
+        state: directory
+        mode: "0700"
+      loop: "{{ workspace_container_envs }}"
+      loop_control:
+        loop_var: env
+        label: "{{ env.name }}"
+
     # nucleate's worktree hooks, at the paths they have in the container.
     # The container's server runs from its own folder (the agent_servers
     # role), so nothing runs these; they are what a session there finds.

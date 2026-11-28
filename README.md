@@ -170,8 +170,9 @@ read, but it has not been run end to end on real hardware.
   read-only too: other sessions' folders, and `AGENTS.md`, `CLAUDE.md`,
   `.mcp.json`, `.claude/` and `.seeds/` at its root, which every later
   session reads. Nor can they read `.seeds/.checkouts`, where `nucleate`
-  checks out each new worktree before it moves it into its session (a
-  container environment's nucleus has it at `.worktrees/.checkouts`). No
+  checks out each new worktree before it moves it into its session, or
+  `.worktrees/.checkouts` in a container environment's nucleus, where
+  that environment's `nucleate` does the same. No
   session loads `CLAUDE.local.md` or another instruction file from the
   folders above its own, but for the nucleus's `AGENTS.md` and
   `CLAUDE.md`. `podman` and `docker` run in the sandbox, where they do

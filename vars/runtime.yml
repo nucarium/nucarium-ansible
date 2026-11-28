@@ -54,8 +54,9 @@ nucarium_nucleus_protected:
 # in .seeds, which sandboxed commands may neither write nor read (the
 # claude role), and which the workspace role makes before any session
 # starts. In a container, whose sessions run unsandboxed and have .seeds
-# read-only, in .worktrees, which they can write, and where nucleate makes
-# it. nucleate refuses one that is, or is in, .repos, a session or a seed
+# read-only, in .worktrees, which they can write; sandboxed commands on the
+# host may not read it there either, and the workspace role makes it too.
+# nucleate refuses one that is, or is in, .repos, a session or a seed
 # folder; a release with no checkouts folder ignores the key.
 nucarium_host_checkouts: .seeds/.checkouts
 nucarium_container_checkouts: .worktrees/.checkouts
