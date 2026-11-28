@@ -189,8 +189,9 @@ claude_sandbox_deny_nucleus: >-
 # would otherwise stop every checkout in that environment. Only for those
 # that use the box's GitHub identity: the nucleus of one with its own is
 # denied whole (claude_sandbox_deny_read), and one that has had its own
-# never uses the box's (tasks/check-github-environments.yml). The
-# workspace role makes each of these too.
+# never uses the box's (tasks/check-github-environments.yml). This role
+# makes each of these before it writes the settings
+# (tasks/container-checkouts.yml).
 claude_sandbox_deny_checkouts: >-
   {{ [nucleus_root ~ '/' ~ nucarium_host_checkouts]
   + (environments | selectattr('name', 'in', nucarium_container_envs) | rejectattr('github', 'defined')

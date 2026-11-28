@@ -5,8 +5,11 @@
 # .mcp.json and seed files. Nothing a container writes reaches another
 # environment's sessions, or anything the host's agent servers read.
 #
-# The host makes it and clones into it only while it is new: before any
-# container has run there, git on the host meets nothing a container wrote.
+# The host makes it and clones into it only while it is new, with no .repos:
+# no container starts without one (agent-env-start), so before then git on
+# the host meets nothing a container wrote. The claude role may have made
+# the nucleus already, for the folder in .worktrees that it denies to
+# sandboxed commands on the host.
 # After that the host runs no git in it but nucleated's, which checks each
 # repository first; a repository added to its list later (the environment's
 # repos, else the box's) is cloned by the container itself, at its agent
@@ -21,16 +24,16 @@
     PATH: "{{ agent_home }}/.local/bin:/usr/local/bin:/usr/bin:/bin"
   vars:
     workspace_container_envs: "{{ environments | selectattr('name', 'in', nucarium_container_envs) | list }}"
-    # Those whose nucleus did not exist when this run began.
+    # Those with no .repos when this run began.
     workspace_new_nuclei: "{{ workspace_nuclei_found.results | rejectattr('stat.exists') | map(attribute='env.name') | list }}"
     # What the host clones into them: each new one's repositories, for those
     # that use the box's GitHub App.
     workspace_new_clones: >-
       {% set ns = namespace(out=[]) %}{% for e in workspace_container_envs | selectattr('name', 'in', workspace_new_nuclei) | rejectattr('github', 'defined') %}{% for r in e.repos | default(repos) %}{% set ns.out = ns.out + [[e, r]] %}{% endfor %}{% endfor %}{{ ns.out }}
   block:
-    - name: Look for each one
+    - name: Look for each one's repositories
       ansible.builtin.stat:
-        path: "{{ env_nucleus }}"
+        path: "{{ env_nucleus }}/.repos"
         get_checksum: false
       loop: "{{ workspace_container_envs }}"
       loop_control:
@@ -86,9 +89,6 @@
       loop_control:
         loop_var: outer
         label: "{{ outer.0.name }}: {{ outer.1 }}"
-
-    - name: The folder each one's nucleate checks new worktrees out in
-      ansible.builtin.import_tasks: container-checkouts.yml
 
     # nucleate's worktree hooks, at the paths they have in the container.
     # The container's server runs from its own folder (the agent_servers

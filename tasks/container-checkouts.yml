@@ -1,0 +1,43 @@
+---
+# The folder each container environment's nucleate checks new worktrees out
+# in (nucarium_container_checkouts), from the claude role, before it writes
+# the settings that keep sandboxed commands on the host out of it: the
+# sandbox holds a folder only if it is there when a session starts, and in
+# place of a missing one it would put a stand-in, in the way of the
+# container's nucleate. Made in a new nucleus too, so that the deny of the
+# whole nucleus of one with a GitHub identity of its own holds from the
+# start; the workspace role tells a new nucleus by its .repos. Private to
+# the agent user, as nucleate makes it.
+#
+# .worktrees is the container's to write, so a link may stand in its place.
+# It goes first, and the folder is made without following one, so that the
+# run never changes or makes anything where a link points.
+- name: Look at the folder each container environment's nucleate checks new worktrees out in
+  ansible.builtin.stat:
+    path: "{{ env_nucleus }}/{{ nucarium_container_checkouts }}"
+    follow: false
+    get_checksum: false
+  loop: "{{ environments | selectattr('name', 'in', nucarium_container_envs) | list }}"
+  loop_control:
+    loop_var: env
+    label: "{{ env.name }}"
+  register: container_checkouts_found
+
+- name: Remove a link in the place of one
+  ansible.builtin.file:
+    path: "{{ item.stat.path }}"
+    state: absent
+  loop: "{{ container_checkouts_found.results | selectattr('stat.islnk', 'defined') | selectattr('stat.islnk') | list }}"
+  loop_control:
+    label: "{{ item.env.name }}"
+
+- name: Create the folder each container environment's nucleate checks new worktrees out in
+  ansible.builtin.file:
+    path: "{{ env_nucleus }}/{{ nucarium_container_checkouts }}"
+    state: directory
+    mode: "0700"
+    follow: false
+  loop: "{{ environments | selectattr('name', 'in', nucarium_container_envs) | list }}"
+  loop_control:
+    loop_var: env
+    label: "{{ env.name }}"

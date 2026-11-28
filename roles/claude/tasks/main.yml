@@ -124,6 +124,9 @@
         mode: "{{ '0700' if item in claude_caches_private else '0755' }}"
       loop: "{{ claude_caches_made }}"
 
+    - name: The folder each container environment's nucleate checks new worktrees out in
+      ansible.builtin.import_tasks: ../../../tasks/container-checkouts.yml
+
     # The agent user's socket folders that are there only once a program
     # has made them, made at every login, and now (claude_sandbox_socket_dirs).
     - name: Create the user tmpfiles folder

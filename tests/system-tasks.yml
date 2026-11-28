@@ -56,8 +56,9 @@
       tags: rust_toolchain
 
     - name: Create the container environments' checkouts folders
-      ansible.builtin.import_tasks: ../roles/workspace/tasks/container-checkouts.yml
+      ansible.builtin.import_tasks: ../tasks/container-checkouts.yml
       vars:
         env_nucleus: "{{ agent_home }}/workspace-{{ env.name }}"
+        nucarium_container_envs: "{{ environments | map(attribute='name') | list }}"
         nucarium_container_checkouts: .worktrees/.checkouts
       tags: container_checkouts

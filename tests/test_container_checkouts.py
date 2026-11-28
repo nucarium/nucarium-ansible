@@ -7,6 +7,9 @@ through tests/system-tasks.yml on the workstation:
 - .worktrees is the container's to write, so a link may stand in its place.
   The run removes the link and makes the folder; it changes nothing where
   the link points, and makes nothing there.
+- It is made before the claude role writes the settings that keep sandboxed
+  commands on the host out of it: the sandbox holds only what is there when
+  a session starts.
 """
 
 import json
@@ -37,7 +40,7 @@ class ContainerCheckouts(unittest.TestCase):
     def play(self):
         extra = {
             "stub_bin": self.tmp.name, "agent_home": self.home,
-            "workspace_container_envs": [{"name": "closed"}, {"name": "infra"}],
+            "environments": [{"name": "closed"}, {"name": "infra"}],
         }
         done = subprocess.run(
             ["ansible-playbook", "-i", "localhost,", PLAYBOOK, "--tags", "container_checkouts", "-e", json.dumps(extra)],
@@ -79,6 +82,18 @@ class ContainerCheckouts(unittest.TestCase):
         self.play()
         self.assert_private_folder(self.checkouts("infra"))
         self.assertFalse(os.path.lexists(os.path.join(self.tmp.name, "made")))
+
+    def test_made_before_the_settings_that_deny_it(self):
+        listed = subprocess.run(
+            ["ansible-playbook", "site.yml", "--list-tasks", "--tags", "claude,workspace"],
+            cwd=ROOT, capture_output=True, text=True,
+        )
+        self.assertEqual(listed.returncode, 0, listed.stdout + listed.stderr)
+        names = [line.split("\t")[0].strip() for line in listed.stdout.splitlines()]
+        made = [i for i, name in enumerate(names) if name.endswith("Create the folder each container environment's nucleate checks new worktrees out in")]
+        settings = names.index("claude : Install each login's settings (sandbox, update channel, deny rules, hooks)")
+        self.assertTrue(made)
+        self.assertLess(max(made), settings)
 
 
 if __name__ == "__main__":
