@@ -1,7 +1,9 @@
 ---
 # A second shape to render: two Claude logins, a repository from another
 # owner, Watch switched off, no UPS,
-# the box's own notifier with a token, and worktree actions on.
+# the box's own notifier with a token, and worktree actions on. podman and
+# docker run outside the sandbox, and sessions get the packages token as a
+# variable.
 environments:
   - name: main
     capacity: 8
@@ -20,3 +22,25 @@ secret_refs:
   box_notify_token: op://Infra/agentbox/notify-token
 watch_worktree_actions: true
 watch_session_names: true
+podman_outside_sandbox: true
+npm_token_in_sessions: true
+# The bare repositories the playbook found in the nucleus besides those in
+# repos: one cloned from elsewhere, one of another owner and a .github
+# repository count; a folder in a repository, a name with a wildcard and a
+# hidden owner folder do not.
+claude_bare_find:
+  files:
+    - path: /home/agent/workspace/.repos/_/tool.git
+    - path: /home/agent/workspace/.repos/octo/lib.git
+    - path: /home/agent/workspace/.repos/octo/.github.git
+    - path: /home/agent/workspace/.repos/web.git/evil.git
+    - path: /home/agent/workspace/.repos/octo/a*b.git
+    - path: /home/agent/workspace/.repos/.hidden/x.git
+render_bare_found:
+  - /home/agent/workspace/.repos/_/tool.git
+  - /home/agent/workspace/.repos/octo/lib.git
+  - /home/agent/workspace/.repos/octo/.github.git
+render_bare_refused:
+  - /home/agent/workspace/.repos/web.git/evil.git
+  - /home/agent/workspace/.repos/octo/a*b.git
+  - /home/agent/workspace/.repos/.hidden/x.git

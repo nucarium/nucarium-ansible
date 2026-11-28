@@ -18,10 +18,12 @@
     mode: "0755"
 
 - name: Add the GitHub CLI signing key
-  ansible.builtin.get_url:
-    url: https://cli.github.com/packages/githubcli-archive-keyring.gpg
-    dest: /etc/apt/keyrings/githubcli-archive-keyring.gpg
-    mode: "0644"
+  ansible.builtin.include_tasks: ../../base/tasks/apt-keyring.yml
+  vars:
+    base_keyring_name: GitHub CLI
+    base_keyring_url: https://cli.github.com/packages/githubcli-archive-keyring.gpg
+    base_keyring_path: /etc/apt/keyrings/githubcli-archive-keyring.gpg
+    base_keyring_fingerprints: "{{ toolchain_github_cli_key_fingerprints }}"
 
 - name: Add the GitHub CLI package source
   ansible.builtin.deb822_repository:
@@ -47,9 +49,29 @@
   changed_when: false
   failed_when: false
 
+- name: Stop if go_version has no pinned checksum
+  ansible.builtin.assert:
+    that:
+      - toolchain_go_sha256[go_version][nucarium_arch.deb] is defined
+    fail_msg: >-
+      go_version is {{ go_version }}, and toolchain_go_sha256 in
+      roles/toolchain/defaults/main.yml has no SHA-256 of its
+      {{ nucarium_arch.deb }} archive. Add it from go.dev/dl, and the same
+      to the Go step of roles/env_runtime/files/base/Containerfile.
+    quiet: true
+
 - name: Install Go
   when: ('go' ~ go_version ~ ' ') not in (toolchain_go.stdout | default(''))
+  vars:
+    toolchain_go_archive: /usr/local/go{{ go_version }}.linux-{{ nucarium_arch.deb }}.tar.gz
   block:
+    - name: Download Go
+      ansible.builtin.get_url:
+        url: https://go.dev/dl/go{{ go_version }}.linux-{{ nucarium_arch.deb }}.tar.gz
+        dest: "{{ toolchain_go_archive }}"
+        checksum: sha256:{{ toolchain_go_sha256[go_version][nucarium_arch.deb] }}
+        mode: "0644"
+
     - name: Remove the old Go
       ansible.builtin.file:
         path: /usr/local/go
@@ -57,9 +79,15 @@
 
     - name: Unpack Go
       ansible.builtin.unarchive:
-        src: https://go.dev/dl/go{{ go_version }}.linux-{{ nucarium_arch.deb }}.tar.gz
+        src: "{{ toolchain_go_archive }}"
         dest: /usr/local
         remote_src: true
+
+  always:
+    - name: Remove the Go download
+      ansible.builtin.file:
+        path: "{{ toolchain_go_archive }}"
+        state: absent
 
 - name: Agent user's toolchain
   become: true
@@ -68,13 +96,51 @@
     PATH: "{{ agent_home }}/.local/bin:{{ agent_home }}/.local/share/fnm/aliases/default/bin:/usr/local/go/bin:/usr/local/bin:/usr/bin:/bin"
     COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
   block:
-    - name: Install fnm without letting it edit the shell setup
-      ansible.builtin.shell: |
-        set -o pipefail
-        curl -fsSL https://fnm.vercel.app/install | bash -s -- --skip-shell
-      args:
-        executable: /bin/bash
-        creates: "{{ agent_home }}/.local/share/fnm/fnm"
+    - name: Set aside the tool folders sessions could write before
+      ansible.builtin.import_tasks: set-aside.yml
+
+    # The release's own archive, checked against its pinned SHA-256, where
+    # fnm's install script would put it, and nothing else of that script:
+    # it edits no shell setup.
+    - name: Create fnm's folder
+      ansible.builtin.file:
+        path: "{{ agent_home }}/.local/share/fnm"
+        state: directory
+        mode: "0755"
+
+    - name: Check the installed fnm version
+      ansible.builtin.command: "{{ agent_home }}/.local/share/fnm/fnm --version"
+      register: toolchain_fnm
+      check_mode: false
+      changed_when: false
+      failed_when: false
+
+    - name: Install fnm
+      when: toolchain_fnm.stdout | default('') | trim != 'fnm ' ~ toolchain_fnm_version
+      vars:
+        toolchain_fnm_asset: "{{ toolchain_fnm_assets[nucarium_arch.deb] }}"
+        toolchain_fnm_zip: "{{ agent_home }}/.local/share/fnm/{{ toolchain_fnm_asset.name }}"
+      block:
+        - name: Download fnm
+          ansible.builtin.get_url:
+            url: https://github.com/Schniz/fnm/releases/download/v{{ toolchain_fnm_version }}/{{ toolchain_fnm_asset.name }}
+            dest: "{{ toolchain_fnm_zip }}"
+            checksum: sha256:{{ toolchain_fnm_asset.sha256 }}
+            mode: "0644"
+
+        - name: Unpack fnm
+          ansible.builtin.unarchive:
+            src: "{{ toolchain_fnm_zip }}"
+            dest: "{{ agent_home }}/.local/share/fnm"
+            remote_src: true
+            include: [fnm]
+            mode: "0755"
+
+      always:
+        - name: Remove the fnm download
+          ansible.builtin.file:
+            path: "{{ toolchain_fnm_zip }}"
+            state: absent
 
     - name: Set PATH at the top of .bashrc (SSH, tmux and Desktop sessions)
       ansible.builtin.blockinfile:

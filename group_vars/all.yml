@@ -464,6 +464,16 @@ ups_offdelay: 60
 ups_ondelay: 120
 
 # ---------------------------------------------------------------------------
+# Boot
+# ---------------------------------------------------------------------------
+
+# The tpm role stops unless the box has these. Set one to false only on a box
+# that cannot have it: a virtual machine without Secure Boot, or a box with
+# no boot-menu password (secret_refs.grub_password then stays empty).
+secure_boot_required: true
+grub_password_required: true
+
+# ---------------------------------------------------------------------------
 # Tools on the box
 # ---------------------------------------------------------------------------
 
@@ -519,6 +529,19 @@ nvm_version: "0.40.8"
 # subdomain. Changing it needs `--tags claude`, and new sessions see it.
 sandbox_extra_allowed_domains: []
 
+# Whether host sessions run podman and docker outside their sandbox. In the
+# sandbox they do not work. Outside it they run as the agent user, with every
+# login, token and secret on the box in reach. Changing it needs
+# `--tags claude`, and new sessions see it.
+podman_outside_sandbox: false
+
+# Whether host sessions get the packages token (secret_refs.npm_token) as
+# NODE_AUTH_TOKEN. npm and pnpm read it from ~/.npmrc either way; a
+# repository whose own .npmrc reads ${NODE_AUTH_TOKEN} needs this to install
+# private packages in a host session. Changing it needs `--tags claude`, and
+# new sessions see it.
+npm_token_in_sessions: false
+
 # ---------------------------------------------------------------------------
 # Secrets
 # ---------------------------------------------------------------------------
@@ -529,7 +552,9 @@ sandbox_extra_allowed_domains: []
 #
 #   become_password          Your sudo password on the box.
 #   luks_passphrase          The disk-encryption passphrase.
-#   grub_password            The boot-menu password. Empty: none is set.
+#   grub_password            The boot-menu password. Empty stops the
+#                            playbook unless the settings have
+#                            grub_password_required: false.
 #   tailscale_auth_key       A pre-approved, tagged, non-ephemeral auth key.
 #   ubuntu_pro_token         Ubuntu Pro, for kernel fixes without a reboot.
 #   github_app_pem           The GitHub App's private key (.pem file).

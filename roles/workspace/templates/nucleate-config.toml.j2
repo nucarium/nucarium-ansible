@@ -3,3 +3,6 @@
 root = "{{ nucleus_root }}"
 # The broker's short-lived GitHub token, for the merged-pull-request check.
 github_token_file = "/run/agent-tokens/github"
+# Where a new worktree is checked out before it moves into its session: in
+# .seeds, which sandboxed commands may neither write nor read.
+checkouts = "{{ nucarium_host_checkouts }}"

@@ -1,7 +1,9 @@
 # Agent server {{ env.name }}, in the environment's own container. Written by
 # the Nucarium box recipe from environments in group_vars/all.yml; the next
 # run rewrites this file. A change takes effect at the container's next
-# start, never by restarting it: that would end its sessions.
+# start, never by restarting it: that would end its sessions. The one
+# exception is a running container whose folder of the broker's tokens is
+# not the one this file names (the agent_servers role restarts it).
 #
 # Quadlet makes it the agent user's unit agent-env-{{ env.name }}.service.
 # Look at the server with:
@@ -84,8 +86,11 @@ Environment=AGENT_SERVER_START=/etc/nucarium/environments/{{ env.name }}/start.s
 # as hooks (nucarium_nucleus_protected): .claude, .mcp.json, AGENTS.md,
 # CLAUDE.md and the seed files. agent-env-start refuses to start the
 # container when one is missing or a link. Each bare repository's hooks are
-# read-only too (agent-env-start lists them as they are at the container's
-# start; one cloned while it runs has writable hooks until the next). A
+# read-only too, with the repository's folder and its owner's each a mount
+# of its own so that neither can be renamed aside (agent-env-start lists
+# them as they are at the container's start; one cloned while it runs has
+# writable hooks until the next, and one at .repos/<name>.git, which
+# nucleated moves into its owner's folder, is not a mount of its own). A
 # repository's config stays writable, as nucleate hook-create records
 # branches there: nucleated, which runs git in this nucleus on the host, and
 # nucleate, from nucleate_minimum_for_containers (which the playbook
@@ -101,8 +106,19 @@ Volume={{ env_nucleus }}/.worktrees:{{ env_nucleus }}/.worktrees
 Volume={{ env_nucleus }}/{{ path }}:{{ env_nucleus }}/{{ path }}:ro
 {% endfor %}
 PodmanArgs=$NUCARIUM_HOOK_VOLUMES
-# The login's configuration folder.
+# The login's configuration folder. Read-only on top of it what every later
+# session reads as hooks, instructions or commands: settings.json,
+# CLAUDE.md, loop.md, and skills/, rules/, agents/, commands/,
+# output-styles/, plugins/, hooks/, workflows/, routines/ and dev-mods/
+# (agent_servers_login_protected; agent-env-start refuses to start the
+# container when one is missing or a link). The rest, its sign-in and
+# .claude.json among them, stays writable: Claude Code writes them. The
+# agent server takes out of .claude.json, at every start, every MCP server
+# but nucleate's.
 Volume={{ env_config_dir }}:{{ env_config_dir }}
+{% for path in agent_servers_login_protected %}
+Volume={{ env_config_dir }}/{{ path }}:{{ env_config_dir }}/{{ path }}:ro
+{% endfor %}
 # The box's Claude Code, nucleate and nucleated, and the agent server's
 # script, read-only.
 Volume={{ agent_home }}/.local/share/claude:{{ agent_home }}/.local/share/claude:ro
@@ -137,6 +153,11 @@ WorkingDir={{ nucarium_servers_dir }}/{{ env.name }}
 Exec={{ nucarium_lib_dir }}/agent-env-hold
 # Time for the sessions to finish what they are writing.
 StopTimeout=60
+# No program in the container gains a privilege it was not started with
+# (setuid and file capabilities do nothing), and none has the capabilities
+# a session has no use for. Root keeps the rest, as in a cloud session.
+NoNewPrivileges=true
+DropCapability=AUDIT_WRITE MKNOD NET_RAW SETFCAP SETPCAP SYS_CHROOT
 # Every thread counts. Twenty sessions, each with its tools, builds and test
 # runs, go well past Podman's default of 2048; at the limit nothing in the
 # container can start, the server's own keeper included, and every session
@@ -148,9 +169,9 @@ PidsLimit=65536
 Slice=agents.slice
 # Only while the environment runs in its container.
 ExecCondition={{ nucarium_lib_dir }}/agent-server-runtime is {{ env.name }} container
-# Stops with a message when the nucleus's protected files are not as they
+# Stops with a message when the nucleus's or the login's protected files are not as they
 # should be, or there is no image yet; lists the hooks mounts.
-ExecStartPre={{ nucarium_lib_dir }}/agent-env-start {{ env.name }} {{ env_nucleus }} %t/agent-env-{{ env.name }}.volumes
+ExecStartPre={{ nucarium_lib_dir }}/agent-env-start {{ env.name }} {{ env_nucleus }} %t/agent-env-{{ env.name }}.volumes {{ env_config_dir }}
 EnvironmentFile=-%t/agent-env-{{ env.name }}.volumes
 # When the environment has moved back to the host, that one starts now.
 ExecStopPost={{ nucarium_lib_dir }}/agent-server-runtime hand-over {{ env.name }} container

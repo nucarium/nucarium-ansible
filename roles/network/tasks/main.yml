@@ -1,11 +1,44 @@
 ---
+# Tailscale from its own package source, signed with the key pinned in
+# vars/main.yml, as Ubuntu's own packages are. The source stays a one-line
+# tailscale.list: tailscale update (and --auto-update) reads and rewrites
+# that exact file. The key the install script left in /usr/share/keyrings,
+# which nothing checked, is removed once the source no longer names it.
+- name: Create the keyring folder
+  ansible.builtin.file:
+    path: /etc/apt/keyrings
+    state: directory
+    mode: "0755"
+
+- name: Add the Tailscale signing key
+  ansible.builtin.include_tasks: ../../base/tasks/apt-keyring.yml
+  vars:
+    base_keyring_name: Tailscale
+    base_keyring_url: https://pkgs.tailscale.com/stable/ubuntu/{{ ansible_facts.distribution_release }}.noarmor.gpg
+    base_keyring_path: /etc/apt/keyrings/tailscale-archive-keyring.gpg
+    base_keyring_fingerprints: "{{ network_tailscale_key_fingerprints }}"
+
+- name: Add the Tailscale package source
+  ansible.builtin.copy:
+    dest: /etc/apt/sources.list.d/tailscale.list
+    content: |
+      # Written by the Nucarium recipe.
+      deb [arch={{ nucarium_arch.deb }} signed-by=/etc/apt/keyrings/tailscale-archive-keyring.gpg] https://pkgs.tailscale.com/stable/ubuntu {{ ansible_facts.distribution_release }} main
+    owner: root
+    group: root
+    mode: "0644"
+  register: network_tailscale_source
+
+- name: Remove the key the Tailscale install script left
+  ansible.builtin.file:
+    path: /usr/share/keyrings/tailscale-archive-keyring.gpg
+    state: absent
+
 - name: Install Tailscale
-  ansible.builtin.shell: |
-    set -o pipefail
-    curl -fsSL https://tailscale.com/install.sh | sh
-  args:
-    executable: /bin/bash
-    creates: /usr/bin/tailscale
+  ansible.builtin.apt:
+    name: tailscale
+    state: present
+    update_cache: "{{ network_tailscale_source is changed }}"
 
 - name: Check Tailscale state
   ansible.builtin.command: tailscale status --json
@@ -14,15 +47,8 @@
   changed_when: false
   failed_when: false
 
-- name: Join the tailnet with the agent-box tag
-  ansible.builtin.command: >-
-    tailscale up --auth-key={{ secrets.tailscale_auth_key }}
-    --advertise-tags={{ tailscale_tag }} --hostname={{ inventory_hostname }}
-  no_log: true
-  changed_when: true
-  when:
-    - secrets.tailscale_auth_key is defined
-    - network_ts.rc != 0 or (network_ts.stdout | from_json).BackendState != 'Running'
+- name: Join the tailnet
+  ansible.builtin.import_tasks: join.yml
 
 - name: Keep Tailscale itself updated
   ansible.builtin.command: tailscale set --auto-update

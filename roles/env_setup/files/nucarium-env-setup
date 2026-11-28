@@ -17,7 +17,11 @@
 # the script):
 #
 # host       The script runs here, with bash, as root, with HOME=/root, in
-#            /root. Its output goes to the journal only. It starts in /root,
+#            /root. Root, as a cloud environment's setup script runs: it is
+#            the operator's own script, from the settings, and installs
+#            system packages and services, which only root can. Nothing an
+#            agent writes is part of it, and it is root's, 0700, in root's
+#            folder. Its output goes to the journal only. It starts in /root,
 #            not in the nucleus: the agent can write the nucleus, and git,
 #            npm, pip and their kind read config from the folder they start
 #            in, so a root script started there runs whatever the agent left

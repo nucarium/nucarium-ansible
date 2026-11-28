@@ -1,0 +1,7 @@
+---
+# The key Tailscale signs its package source with: "Tailscale Inc. (Package
+# repository signing key) <info@tailscale.com>", created 2020-02-25. Read
+# from the key pkgs.tailscale.com publishes for each Ubuntu release, which is
+# the same file for every one (2026-11-29).
+network_tailscale_key_fingerprints:
+  - 2596A99EAAB33821893C0A79458CA832957F5868

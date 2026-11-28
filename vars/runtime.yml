@@ -49,6 +49,18 @@ nucarium_nucleus_protected:
   - AGENTS.md
   - CLAUDE.md
 
+# Where nucleate checks a new worktree out before it moves it into its
+# session, from the nucleus's root (checkouts in its config). On the host,
+# in .seeds, which sandboxed commands may neither write nor read (the
+# claude role), and which the workspace role makes before any session
+# starts. In a container, whose sessions run unsandboxed and have .seeds
+# read-only, in .worktrees, which they can write; sandboxed commands on the
+# host may not read it there either, and the claude role makes it.
+# nucleate refuses one that is, or is in, .repos, a session or a seed
+# folder; a release with no checkouts folder ignores the key.
+nucarium_host_checkouts: .seeds/.checkouts
+nucarium_container_checkouts: .worktrees/.checkouts
+
 # One file per Claude login a container environment has used, root's, named
 # after its config_dir. A container can write its login's folder (its MCP
 # servers, its hooks), so such a login is never used on the host again: the
@@ -79,6 +91,12 @@ nucarium_env_github_token_file: "{{ nucarium_env_box_dir }}/github-token"
 # the agent server and its sessions all have it.
 nucarium_image_path: >-
   /root/.local/bin:/opt/node{{ node_version }}/bin:/root/.cargo/bin:/usr/local/go/bin:/root/go/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:{{ agent_home }}/.local/bin
+
+# Where each host agent server's tmux socket is
+# (agent-servers/<name>/tmux, agent-server@.service), in the agent user's
+# runtime folder: sandboxed commands may neither read nor write it (the
+# claude role).
+nucarium_agent_servers_run_dir: /run/user/{{ agent_uid }}/agent-servers
 
 # The box's own helpers, root's: the agent user can read and run them but
 # not change them, and every container environment has the folder mounted

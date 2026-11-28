@@ -135,6 +135,23 @@ class Minter(unittest.TestCase):
         self.assertEqual(self.tokens(), {"environments/main/github": "token for web api"})
         self.assertIn("infra", sys.stderr.getvalue())
 
+    def test_a_refused_token_removes_the_one_it_had(self):
+        # The tokens an earlier minter left, for every repository.
+        for name in ("github", "environments/infra/github", "environments/main/github"):
+            os.makedirs(os.path.dirname(os.path.join(self.run_dir, name)), exist_ok=True)
+            with open(os.path.join(self.run_dir, name), "w") as f:
+                f.write("a token for everything")
+        self.refused = {"infra"}
+        self.assertEqual(self.minter["main"](), 2)
+        self.assertEqual(self.tokens(), {"environments/main/github": "token for web api"})
+
+    def test_an_unreachable_github_keeps_the_tokens_there_are(self):
+        self.assertEqual(self.minter["main"](), 0)
+        before = self.tokens()
+        self.unreachable = True
+        self.assertEqual(self.minter["main"](), 1)
+        self.assertEqual(self.tokens(), before)
+
     def test_an_unreachable_github_is_tried_again(self):
         self.unreachable = True
         self.assertEqual(self.minter["main"](), 1)

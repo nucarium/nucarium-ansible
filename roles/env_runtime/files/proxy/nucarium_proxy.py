@@ -20,11 +20,15 @@ Whatever the mode, the proxy never connects to the box itself: an address
 on any of the box's interfaces (its tailnet and LAN addresses), a gateway,
 loopback, link-local (169.254.0.0/16, which holds the cloud metadata
 address, and fe80::/10), the unspecified address and Tailscale's own
-resolver. A host named by address is refused when it asks; a name is
+resolver. Nor, in any mode, to a private address (the LAN, the tailnet and
+other private networks: PRIVATE below), unless limited's allow list names
+that address itself, as an address and not as a name, at that port or at
+every port. A host named by address is refused when it asks; a name is
 looked up once, as the proxy connects, refused when any address it has is
 one of those, and otherwise connected to at the first address that lookup
 gave, so that a second answer to the same name never decides where the
-connection goes. The box's addresses are in a second file the recipe
+connection goes. An address that holds an IPv4 address (IPv4-mapped,
+well-known NAT64, 6to4) is judged by that one too. The box's addresses are in a second file the recipe
 writes, box.json, {"addresses": [...]}; the gateways the proxy reads from
 its own routing table. That file is read again when it changes too, and
 while it cannot be read the proxy refuses everything.
@@ -69,6 +73,33 @@ NEVER = tuple(
         "fd7a:115c:a1e0::53/128",
     )
 )
+# Never reached unless limited's list names the address: private networks
+# (RFC 1918 and fc00::/7, which holds the tailnet's IPv6 range), shared
+# address space (100.64.0.0/10, which holds the tailnet's IPv4 range),
+# IETF protocol assignments, benchmarking, multicast, reserved and
+# broadcast, site-local IPv6, and the prefix for a network's own NAT64
+# (64:ff9b:1::/48), which may hold an IPv4 address at any of the places
+# RFC 6052 allows, so it cannot be read back.
+PRIVATE = tuple(
+    ipaddress.ip_network(net)
+    for net in (
+        "10.0.0.0/8",
+        "172.16.0.0/12",
+        "192.168.0.0/16",
+        "100.64.0.0/10",
+        "192.0.0.0/24",
+        "198.18.0.0/15",
+        "224.0.0.0/4",
+        "240.0.0.0/4",
+        "fc00::/7",
+        "fec0::/10",
+        "ff00::/8",
+        "64:ff9b:1::/48",
+    )
+)
+# The well-known NAT64 prefix, which holds the IPv4 address in its last 32
+# bits.
+NAT64 = ipaddress.ip_network("64:ff9b::/96")
 # The most addresses box.json may list.
 BOX_MAX = 4096
 # How long a name may take to look up before the connection is refused.
@@ -129,13 +160,49 @@ def address(host):
         return None
 
 
+def forms(ip):
+    """ip, and the IPv4 address an IPv6 one holds: IPv4-mapped, well-known
+    NAT64 and 6to4."""
+    found = [ip]
+    if ip.version == 6:
+        if ip.ipv4_mapped is not None:
+            found.append(ip.ipv4_mapped)
+        if ip.sixtofour is not None:
+            found.append(ip.sixtofour)
+        if ip in NAT64:
+            found.append(ipaddress.IPv4Address(int(ip) & 0xFFFFFFFF))
+    return found
+
+
 def is_box(box, ip):
     """Whether ip is one of the box's own addresses. box is a list of
     networks, from box_networks()."""
-    candidates = [ip]
-    if ip.version == 6 and ip.ipv4_mapped is not None:
-        candidates.append(ip.ipv4_mapped)
-    return any(c in net for c in candidates for net in box if c.version == net.version)
+    return any(c in net for c in forms(ip) for net in box if c.version == net.version)
+
+
+def is_private(ip):
+    """Whether ip is in a private range (PRIVATE), in any of its forms."""
+    return any(c in net for c in forms(ip) for net in PRIVATE if c.version == net.version)
+
+
+def private_allowed(rules, ip, port):
+    """Whether limited's list names the private address ip itself, at port
+    or at every port. Never a name or a wildcard: a name can be made to
+    resolve anywhere."""
+    if rules["mode"] != "limited":
+        return False
+    for entry in rules["allow"]:
+        host, want_port = split_entry(entry)
+        if want_port is not None and want_port != port:
+            continue
+        if address(host) == ip:
+            return True
+    return False
+
+
+def reachable(rules, ip, port):
+    """Whether an address may be connected to as far as its range goes."""
+    return not is_private(ip) or private_allowed(rules, ip, port)
 
 
 def parse_box(text):
@@ -281,7 +348,13 @@ class NucariumProxy:
         # is the box's; a name is looked up as the proxy connects.
         try:
             ip = address(host)
-            ok = rules is not None and box is not None and not (ip is not None and is_box(box, ip)) and allowed(rules, host, port)
+            ok = (
+                rules is not None
+                and box is not None
+                and not (ip is not None and is_box(box, ip))
+                and (ip is None or reachable(rules, ip, port))
+                and allowed(rules, host, port)
+            )
         except Exception as e:
             log(f"error deciding on {host}:{port}: {e!r}")
             ok = False
@@ -304,6 +377,9 @@ class NucariumProxy:
             box = self.current_box()
             if box is None:
                 raise ValueError("no box file")
+            rules = self.current_rules()
+            if rules is None:
+                raise ValueError("no rules")
             ip = address(host)
             if ip is not None:
                 found = [ip]
@@ -315,6 +391,11 @@ class NucariumProxy:
             if mine:
                 log(f"refused connect {host}:{port}: {mine[0]} is this box")
                 server.error = f"Refused by this environment's network settings: {host} is this box"
+                return
+            private = [str(a) for a in found if not reachable(rules, a, port)]
+            if private:
+                log(f"refused connect {host}:{port}: {private[0]} is a private address")
+                server.error = f"Refused by this environment's network settings: {host} is a private address"
                 return
             server.address = (str(found[0]), port)
         except Exception as e:

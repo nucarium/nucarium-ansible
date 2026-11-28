@@ -315,69 +315,134 @@
         label: "{{ outer.0.name }}.{{ outer.1.dest }}"
 
     # The sandbox must be on, required, and offer no way around it: an agent
-    # whose sandbox fails must stop, not retry the command unconfined. Agents
-    # may write only the folders named in vars/sandbox.yml, the nucleus, the
-    # temp folders and pnpm's lock folders: never the home itself, its
-    # dotfiles, the folders on their PATH, nor the bare repositories' hooks
-    # and config. With network limited they reach every host a cloud session
-    # reaches by default and the environment's own; with full, any host; with
-    # none, no host, refused rather than asked about.
+    # whose sandbox fails must stop, not retry the command unconfined; podman
+    # and docker run in it unless the box opts out (podman_outside_sandbox).
+    # Agents may write only their session's folder, the folders named in
+    # vars/sandbox.yml, .repos, the temp folders and pnpm's lock folders:
+    # never the home itself, its dotfiles, the folders on their
+    # PATH or that tools outside the sandbox run code from, the rest of the
+    # nucleus, nor the bare repositories' hooks, config and FETCH_HEAD. They
+    # neither read nor write the agent user's service sockets, and open no
+    # Unix socket. With network limited they reach every host a cloud
+    # session reaches by default and the environment's own, but no gist or
+    # telemetry intake; with full, any host; with none, no host, refused
+    # rather than asked about.
     - name: Check each Claude Code settings file keeps commands in the sandbox
       ansible.builtin.assert:
         that:
           - render_sandbox.enabled is sameas true
           - render_sandbox.failIfUnavailable is sameas true
           - render_sandbox.allowUnsandboxedCommands is sameas false
-          - render_sandbox.filesystem.allowWrite == [nucleus_root] + (sandbox_agent_dirs | map('regex_replace', '^', '~/') | list) + ['/tmp', '/var/tmp'] + claude_pnpm_lock_dirs
+          - render_sandbox.filesystem.allowWrite | reject('in', [render_repos_dir] + render_owner_roots + render_repo_roots) | list == (sandbox_agent_dirs | map('regex_replace', '^', '~/') | list) + ['/tmp', '/var/tmp'] + claude_pnpm_lock_dirs
           - render_sandbox.filesystem.allowWrite | select('match', '^~/?$') | list | length == 0
-          - render_sandbox.filesystem.allowWrite | select('match', '^~/[.]?(bashrc|profile|gitconfig|npmrc|claude|claude[.]json|docker|ssh|local/bin|local/share/fnm|config)$') | list | length == 0
+          - render_sandbox.filesystem.allowWrite | select('match', '^~/[.]?(bashrc|profile|gitconfig|npmrc|claude|claude[.]json|docker|ssh|local/bin|local/share/fnm|config|npm|gradle|rustup|config/[.]wrangler|go|cargo|m2)(/.*)?$') | list | length == 0
+          - render_sandbox.filesystem.allowWrite | select('match', '^' ~ (nucleus_root | regex_escape) ~ '(/[.]worktrees.*)?$') | list | length == 0
           - claude_pnpm_lock_dirs | select('match', '^/run/user/' ~ agent_uid ~ '/pnpm-') | list | length == 3
-          - "['~/go/bin', '~/.cargo/bin', '~/.cargo/config.toml', '~/.local/state/nucleated'] | difference(render_sandbox.filesystem.denyWrite) | length == 0"
-          - render_sandbox.filesystem.denyWrite | select('search', '/[.]repos/') | list | length == 4 * (repos | length)
-          - render_sandbox.excludedCommands | sort == ['docker', 'podman']
+          - "['~/.cache/node', '~/.cache/go-build', '~/.cache/pip', '~/.cache/uv', '~/.cache/pypoetry', '~/.local/state/nucleated'] | difference(render_sandbox.filesystem.denyWrite) | length == 0"
+          # .repos may be written, so that a repository a session adds
+          # works in it. Each bare repository, in its owner's folder or at
+          # .repos/<name>.git, is a write root of its own, and so is the
+          # folder it is in, so that neither can be moved aside: all but its
+          # hooks, config and FETCH_HEAD. One found in the nucleus counts
+          # only with a name a repository can have.
+          - render_repos_dir in render_sandbox.filesystem.allowWrite
+          - (render_bare + render_bare_flat) | difference(render_repo_roots) | length == 0
+          - render_repo_roots | map('dirname') | reject('in', render_sandbox.filesystem.allowWrite) | list == []
+          - render_owner_roots | sort == render_repo_roots | map('dirname') | reject('equalto', render_repos_dir) | unique | sort
+          - render_repo_roots | reject('match', '^' ~ (nucleus_root | regex_escape) ~ '/[.]repos/([^/.][^/]*/)?[^/]+[.]git$') | list | length == 0
+          - render_repo_roots | product(['hooks', 'config', 'FETCH_HEAD']) | map('join', '/') | difference(render_sandbox.filesystem.denyWrite) | length == 0
+          - render_bare_found | default([]) | difference(render_repo_roots) | length == 0
+          - render_bare_refused | default([]) | intersect(render_sandbox.filesystem.allowWrite) | length == 0
+          # Nothing denied in a writable folder can be moved aside with the
+          # folder it is in: each is directly in one the sandbox lets
+          # commands write, which is where the sandbox mounts that one.
+          # Every path denied, written or read, with ~ and the home written
+          # out the same way.
+          - render_movable == []
+          - (render_sandbox.excludedCommands | default([])) == (['podman', 'docker'] if podman_outside_sandbox | default(false) else [])
+          # The agent user's service sockets: the user bus, systemd's, Podman's
+          # and the agent servers' tmux sockets, in neither direction.
+          - render_sockets | difference(render_sandbox.filesystem.denyRead) | length == 0
+          - render_sockets | difference(render_sandbox.filesystem.denyWrite) | length == 0
+          - render_network.allowAllUnixSockets is sameas false
+          - render_network.allowUnixSockets == []
           # Nor what later sessions read at the nucleus's root as
           # instructions, hooks or MCP servers: the same files a container
           # environment has read-only in its own.
           - "[nucleus_root ~ '/AGENTS.md', nucleus_root ~ '/CLAUDE.md', nucleus_root ~ '/.mcp.json', nucleus_root ~ '/.claude', nucleus_root ~ '/.seeds'] | difference(render_sandbox.filesystem.denyWrite) | length == 0"
           - nucarium_nucleus_protected | map('regex_replace', '^', nucleus_root ~ '/') | difference(render_sandbox.filesystem.denyWrite) | length == 0
+          # Nor read the folder nucleate checks new worktrees out in, where
+          # a command could otherwise lock each new checkout's folder
+          # before nucleate does.
+          - render_checkouts == '.seeds/.checkouts'
+          - (nucleus_root ~ '/' ~ render_checkouts) in render_sandbox.filesystem.denyRead
           # No command reads the box's own sign-ins: any Claude login's,
           # this one's and every other environment's, or nucleated's folder,
           # where the Watch machine token and the notifier's token are.
           - environments | map(attribute='config_dir', default=agent_home ~ '/.claude') | map('regex_replace', '$', '/.credentials.json') | difference(render_sandbox.filesystem.denyRead) | length == 0
           - (agent_home ~ '/.claude/.credentials.json') in render_sandbox.filesystem.denyRead
           - "'~/.config/nucleated' in render_sandbox.filesystem.denyRead"
+          - "'~/.config/.wrangler' in render_sandbox.filesystem.denyRead"
           - "[day2_watch_token_file, day2_notify_token_file] | map('dirname') | map('replace', agent_home, '~') | unique == ['~/.config/nucleated']"
           # Nothing of what container environments hold that another owner's
           # may: their own Git settings and keys, the agent user's Podman
           # storage (their secret variables), and the nucleus and login of
           # each with a GitHub identity of its own.
-          - "['/etc/nucarium/environments/*/box', '/etc/nucarium/setups', '~/.local/share/containers'] | difference(render_sandbox.filesystem.denyRead) | length == 0"
+          - "['/etc/nucarium/setups', '~/.local/share/containers'] | difference(render_sandbox.filesystem.denyRead) | length == 0"
+          - environments | map(attribute='name') | map('regex_replace', '^(.*)$', '/etc/nucarium/environments/\\1/box') | difference(render_sandbox.filesystem.denyRead) | length == 0
+          # Every path written out: none the sandbox would have to expand.
+          - (render_sandbox.filesystem.denyRead + render_sandbox.filesystem.denyWrite + render_sandbox.filesystem.allowWrite) | select('search', '[*?\\[]') | list | length == 0
           # Nor the secret variables of any environment on the host, as
           # files: where the playbook writes them, and where the session
           # hook copies them for Claude Code, in each such login's folder.
-          - "'/etc/nucarium/environments/*/secret-variables.sh' in render_sandbox.filesystem.denyRead"
+          - environments | map(attribute='name') | map('regex_replace', '^(.*)$', '/etc/nucarium/environments/\\1/secret-variables.sh') | difference(render_sandbox.filesystem.denyRead) | length == 0
           - render_secret_logins | map('regex_replace', '$', '/session-env') | difference(render_sandbox.filesystem.denyRead) | length == 0
           - render_expected_deny_read is not defined or render_sandbox.filesystem.denyRead == render_expected_deny_read
           - render_settings.permissions.allow == ['mcp__nucleate']
+          # No instruction file above a session's folder but the nucleus's own.
+          - render_settings.claudeMdExcludes == ['/CLAUDE.local.md', '/.worktrees/CLAUDE.md', '/.worktrees/CLAUDE.local.md', '/.worktrees/AGENTS.md', '/.worktrees/.claude/**', '/.repos/**'] | map('regex_replace', '^', nucleus_root) | list
           - render_bare | map('regex_replace', '$', '/hooks') | difference(render_sandbox.filesystem.denyWrite) | length == 0
           - render_bare | map('regex_replace', '$', '/config') | difference(render_sandbox.filesystem.denyWrite) | length == 0
           - render_bare_flat | map('regex_replace', '$', '/hooks') | difference(render_sandbox.filesystem.denyWrite) | length == 0
           - render_bare_flat | map('regex_replace', '$', '/config') | difference(render_sandbox.filesystem.denyWrite) | length == 0
+          - (render_bare + render_bare_flat) | map('regex_replace', '$', '/FETCH_HEAD') | difference(render_sandbox.filesystem.denyWrite) | length == 0
           - env_network in ['none', 'limited', 'full']
           - "env_network != 'limited' or ['api.anthropic.com', 'registry.npmjs.org', 'pypi.org', 'crates.io', 'proxy.golang.org', 'repo1.maven.org', 'registry-1.docker.io', 'archive.ubuntu.com', '*.githubusercontent.com'] | difference(render_network.allowedDomains) | length == 0"
           - env_network != 'limited' or sandbox_extra_allowed_domains | default([]) | difference(render_network.allowedDomains) | length == 0
           - env_network != 'limited' or env_allowed_hosts | difference(render_network.allowedDomains) | length == 0
           - env_network != 'limited' or render_network.allowedDomains | length == render_network.allowedDomains | unique | length
           - env_network != 'limited' or '*' not in render_network.allowedDomains
-          - env_network != 'limited' or render_network.keys() | list == ['allowedDomains']
-          - "env_network != 'full' or render_network == {'allowedDomains': ['*']}"
-          - "env_network != 'none' or render_network == {'allowedDomains': [], 'strictAllowlist': true}"
+          - "env_network != 'limited' or ['gist.github.com', 'http-intake.logs.datadoghq.com', 'api.honeycomb.io'] | intersect(render_network.allowedDomains) == []"
+          - env_network != 'limited' or render_hosts.keys() | list == ['allowedDomains']
+          - "env_network != 'full' or render_hosts == {'allowedDomains': ['*']}"
+          - "env_network != 'none' or render_hosts == {'allowedDomains': [], 'strictAllowlist': true}"
         quiet: true
       vars:
         render_settings: "{{ lookup('ansible.builtin.file', render_dir ~ '/' ~ env.name ~ '.settings.json') | from_json }}"
         render_sandbox: "{{ render_settings.sandbox }}"
         render_network: "{{ render_sandbox.network }}"
+        # The checkouts folder the host's nucleate config names.
+        render_checkouts: "{{ lookup('ansible.builtin.file', render_dir ~ '/nucleate-config.toml') | regex_search('(?m)^checkouts = \"(.*)\"$', '\\1') | default([''], true) | first }}"
+        # The network settings but the socket ones.
+        render_hosts: "{{ render_network | dict2items | rejectattr('key', 'in', ['allowUnixSockets', 'allowAllUnixSockets']) | items2dict }}"
+        render_sockets:
+          - /run/user/{{ agent_uid }}/bus
+          - /run/user/{{ agent_uid }}/systemd
+          - /run/user/{{ agent_uid }}/podman
+          - /run/user/{{ agent_uid }}/agent-servers
+          - /tmp/tmux-{{ agent_uid }}
         render_bare: "{{ repos | map('regex_replace', '^([^/]+)$', github_org ~ '/\\1') | map('regex_replace', '^(.*)$', nucleus_root ~ '/.repos/\\1.git') | list }}"
+        render_repos_dir: "{{ nucleus_root }}/.repos"
+        render_repo_roots: "{{ render_sandbox.filesystem.allowWrite | select('search', '^' ~ (nucleus_root | regex_escape) ~ '/[.]repos/.*[.]git$') | list }}"
+        render_owner_roots: "{{ render_sandbox.filesystem.allowWrite | select('search', '^' ~ (nucleus_root | regex_escape) ~ '/[.]repos/') | reject('in', render_repo_roots) | list }}"
+        render_home_out: "{{ '^~(?=/|$)' }}"
+        render_roots: "{{ render_sandbox.filesystem.allowWrite | map('regex_replace', render_home_out, agent_home) | list }}"
+        render_denied: >-
+          {{ (render_sandbox.filesystem.denyWrite + render_sandbox.filesystem.denyRead)
+          | map('regex_replace', render_home_out, agent_home) | unique | list }}
+        render_movable: >-
+          {% set ns = namespace(out=[]) %}{% for deny in render_denied %}{% for root in render_roots
+          if deny.startswith(root ~ '/') and (deny | dirname) not in render_roots %}{% set ns.out = ns.out + [deny] %}{% endfor %}{% endfor %}{{ ns.out }}
         render_bare_flat: "{{ repos | map('basename') | map('regex_replace', '^(.*)$', nucleus_root ~ '/.repos/\\1.git') | list }}"
         render_secret_logins: >-
           {{ environments | rejectattr('name', 'in', nucarium_container_envs) | selectattr('secret_variables', 'defined') | selectattr('secret_variables')
@@ -393,12 +458,16 @@
       ansible.builtin.assert:
         that:
           - "render_settings.sandbox == {'enabled': false}"
+          # No session leaves the next one notes it reads as instructions.
+          - render_settings.autoMemoryEnabled is sameas false
+          - render_settings.claudeMdExcludes == render_md_excludes
           - render_settings.autoUpdatesChannel == 'stable'
           - render_settings.permissions.deny | length == 3
           - render_settings.permissions.allow == ['mcp__nucleate']
         quiet: true
       vars:
         render_settings: "{{ lookup('ansible.builtin.file', render_dir ~ '/' ~ env.name ~ '.settings.json') | from_json }}"
+        render_md_excludes: "{{ ['/CLAUDE.local.md', '/.worktrees/CLAUDE.md', '/.worktrees/CLAUDE.local.md', '/.worktrees/AGENTS.md', '/.worktrees/.claude/**', '/.repos/**'] | map('regex_replace', '^', env_nucleus) | list }}"
       loop: "{{ environments | selectattr('name', 'in', nucarium_container_envs) | list }}"
       loop_control:
         loop_var: env
@@ -426,7 +495,8 @@
           {{ render_events | map('extract', render_settings.hooks) | map('first') | map(attribute='hooks')
           | flatten | map(attribute='command') | list }}
         render_expected: >-
-          {{ ['/usr/local/lib/nucarium/session-env.sh ' ~ env.name]
+          {{ ['/usr/local/lib/nucarium/session-env.sh ' ~ env.name ~ ('' if env.name in nucarium_container_envs else ' --sandbox')
+              ~ (' --npm-token' if npm_token_in_sessions | default(false) else '')]
           + render_events | map('regex_replace', '^(.*)$', render_nucleated ~ ' hook \1 --env ' ~ env.name) | list }}
       loop: "{{ environments }}"
       loop_control:
@@ -650,7 +720,10 @@
           - "'Type=forking' in render_unit"
           - "'Slice=agents.slice' in render_unit"
           - "'EnvironmentFile=%h/.config/agent-servers/%i.env' in render_unit"
-          - "'ExecStart=/usr/bin/tmux -L agent-%i new-session -d -s %i %h/.local/bin/agent-server' in render_unit"
+          - "'ExecStart=/usr/bin/tmux -S %t/agent-servers/%i/tmux new-session -d -s %i %h/.local/bin/agent-server' in render_unit"
+          - "'RuntimeDirectory=agent-servers/%i' in render_unit"
+          # The folder the claude role keeps from sandboxed commands.
+          - nucarium_agent_servers_run_dir == '/run/user/' ~ agent_uid ~ '/agent-servers'
           - "'ExecStop=%h/.local/bin/agent-server-stop %i' in render_unit"
           - "'Restart=always' in render_unit"
           - "'RestartSec=15' in render_unit"
@@ -703,7 +776,10 @@
           # Its own nucleus only: nothing of the one the host's environments
           # share is mounted, named or passed.
           - render_text is not search(render_shared)
-          - "('ExecStartPre=/usr/local/lib/nucarium/agent-env-start ' ~ env.name ~ ' ' ~ render_nucleus ~ ' %t/agent-env-' ~ env.name ~ '.volumes') in render_lines"
+          - "('ExecStartPre=/usr/local/lib/nucarium/agent-env-start ' ~ env.name ~ ' ' ~ render_nucleus ~ ' %t/agent-env-' ~ env.name ~ '.volumes ' ~ env.config_dir) in render_lines"
+          # Nothing in it gains a privilege, and it has fewer than Podman gives.
+          - "'NoNewPrivileges=true' in render_lines"
+          - render_lines | select('match', 'DropCapability=') | first | split('=') | last | split(' ') | sort == ['AUDIT_WRITE', 'MKNOD', 'NET_RAW', 'SETFCAP', 'SETPCAP', 'SYS_CHROOT']
           - render_env.NUCLEATED_CONFIG == agent_home ~ '/.config/nucleated-hook/config.toml'
           # The box's npm settings, but not for an environment with a GitHub
           # identity of its own, which has none of the box's.
@@ -777,6 +853,19 @@
               ['ro', render_nucleus ~ '/AGENTS.md', render_nucleus ~ '/AGENTS.md'],
               ['ro', render_nucleus ~ '/CLAUDE.md', render_nucleus ~ '/CLAUDE.md'],
               ['rw', env.config_dir | default(''), env.config_dir | default('')],
+              ['ro', env.config_dir ~ '/settings.json', env.config_dir ~ '/settings.json'],
+              ['ro', env.config_dir ~ '/CLAUDE.md', env.config_dir ~ '/CLAUDE.md'],
+              ['ro', env.config_dir ~ '/loop.md', env.config_dir ~ '/loop.md'],
+              ['ro', env.config_dir ~ '/skills', env.config_dir ~ '/skills'],
+              ['ro', env.config_dir ~ '/rules', env.config_dir ~ '/rules'],
+              ['ro', env.config_dir ~ '/agents', env.config_dir ~ '/agents'],
+              ['ro', env.config_dir ~ '/commands', env.config_dir ~ '/commands'],
+              ['ro', env.config_dir ~ '/output-styles', env.config_dir ~ '/output-styles'],
+              ['ro', env.config_dir ~ '/plugins', env.config_dir ~ '/plugins'],
+              ['ro', env.config_dir ~ '/hooks', env.config_dir ~ '/hooks'],
+              ['ro', env.config_dir ~ '/workflows', env.config_dir ~ '/workflows'],
+              ['ro', env.config_dir ~ '/routines', env.config_dir ~ '/routines'],
+              ['ro', env.config_dir ~ '/dev-mods', env.config_dir ~ '/dev-mods'],
               ['ro', agent_home ~ '/.local/share/claude', agent_home ~ '/.local/share/claude'],
               ['ro', agent_home ~ '/.local/bin', agent_home ~ '/.local/bin'],
               ['ro', agent_home ~ '/.config/nucleated-hook', agent_home ~ '/.config/nucleated-hook'],
@@ -825,11 +914,18 @@
         that:
           - render_checked | reject('equalto', '.claude/settings.json') | list | sort == nucarium_nucleus_protected | sort
           - "'.claude/settings.json' in render_checked"
+          - render_login_checked | sort == agent_servers_login_protected | sort
+          # The claude role makes every folder of them.
+          - agent_servers_login_protected | difference(['settings.json', 'CLAUDE.md', 'loop.md', 'skills']) | sort == claude_login_dirs | sort
         quiet: true
       vars:
+        render_script: "{{ lookup('ansible.builtin.file', playbook_dir ~ '/../roles/agent_servers/files/agent-env-start') }}"
         render_checked: >-
-          {{ lookup('ansible.builtin.file', playbook_dir ~ '/../roles/agent_servers/files/agent-env-start')
-          | regex_search('(?m)^for want in ([^;]+);', '\1') | first | split(' ') | map('regex_replace', '^[df]:', '') | list }}
+          {{ render_script | regex_search('(?m)^check "\$nucleus" "the nucleus" \S+ (.+)$', '\1') | first
+          | split(' ') | map('regex_replace', '^[df]:', '') | list }}
+        render_login_checked: >-
+          {{ render_script | regex_search('(?m)^  check "\$login" "its login.s folder" \S+ (.+)$', '\1') | first
+          | split(' ') | map('regex_replace', '^[df]:', '') | list }}
 
     # nucleate in the container works in the environment's own nucleus, and
     # offers the box's repositories, as the host's nucleus does.
@@ -848,19 +944,34 @@
       changed_when: false
 
     # An environment with a GitHub identity of its own names its own token
-    # file, in its own folder. One with repos of its own offers those.
+    # file, in its own folder. One with repos of its own offers those. Each
+    # checks new worktrees out in .worktrees, which the container can
+    # write: it has .seeds, where they are checked out on the host,
+    # read-only. Sandboxed commands on the host may not read that folder,
+    # or they could lock each new checkout's folder there before the
+    # container's nucleate does: neither it nor the whole nucleus is
+    # readable in any host environment's settings.
     - name: Check each against the environment's nucleus and its repositories
       ansible.builtin.assert:
         that:
-          - (item.stdout | from_json).keys() | sort == ['github_token_file', 'root']
+          - (item.stdout | from_json).keys() | sort == ['checkouts', 'github_token_file', 'root']
+          - (item.stdout | from_json).checkouts == '.worktrees/.checkouts'
           - (item.stdout | from_json).root == agent_home ~ '/workspace-' ~ item.env.name
           - (item.stdout | from_json).github_token_file == ('/etc/nucarium/environments/' ~ item.env.name ~ '/box/github-token' if env_github else '/run/agent-tokens/github')
           - render_repos == env_repos | map('regex_replace', '^([^/]+)$', github_org ~ '/\\1') | map('regex_replace', '^(.*)$', 'https://github.com/\\1.git') | list
           - render_expected_repos is not defined or render_repos == render_expected_repos[item.env.name]
+          - render_checkouts_readable == []
         quiet: true
       vars:
         env: "{{ item.env }}"
         render_repos: "{{ lookup('ansible.builtin.file', render_dir ~ '/' ~ item.env.name ~ '.repos').split('\n') | select | list }}"
+        render_toml: "{{ item.stdout | from_json }}"
+        # The host environments whose sandboxed commands could read it.
+        render_checkouts_readable: >-
+          {% set ns = namespace(out=[]) %}{% for host in environments | rejectattr('name', 'in', nucarium_container_envs) %}{% set denied
+          = (lookup('ansible.builtin.file', render_dir ~ '/' ~ host.name ~ '.settings.json') | from_json).sandbox.filesystem.denyRead %}{% if
+          render_toml.root not in denied and (render_toml.root ~ '/' ~ render_toml.checkouts) not in denied %}{% set ns.out = ns.out + [host.name]
+          %}{% endif %}{% endfor %}{{ ns.out }}
       loop: "{{ render_nucleate.results }}"
       loop_control:
         label: "{{ item.env.name }}"

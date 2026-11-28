@@ -24,6 +24,9 @@ read, but it has not been run end to end on real hardware.
   alone.
 - **An encrypted disk that unlocks by itself.** The TPM holds the disk key, so
   the box restarts unattended after a power cut. The passphrase still works.
+  The key is bound to PCR 7, the Secure Boot state, alone (`tpm_pcr_ids`):
+  PCRs 8 and 9 change with every kernel or GRUB update, after which the box
+  would stop at the passphrase prompt.
 - **Tailscale only.** The firewall admits your tailnet and, as a fallback, SSH
   from your own network. The box is tagged so it cannot open connections to
   your other devices.
@@ -49,7 +52,14 @@ read, but it has not been run end to end on real hardware.
   `~agent/workspace-<name>`, with its own clones of the repositories, so
   nothing its sessions write reaches another environment's; its files are
   the agent user's on the box, and its server shows in the
-  Claude app under the environment's name.
+  Claude app under the environment's name. Nothing in the container gains a
+  privilege it did not start with, and its login's `settings.json`,
+  `CLAUDE.md`, `loop.md`, `skills/`, `rules/`, `agents/`, `commands/`,
+  `output-styles/`, `plugins/`, `hooks/`, `workflows/`, `routines/` and
+  `dev-mods/` are read-only there, and auto-memory is off, so no session
+  leaves hooks or instructions for the next. Its server removes every MCP
+  server but `nucleate`'s from the login's `.claude.json` each time it
+  starts.
 - **Container environments of other owners, if you want them.** Three keys
   are for an environment with `runtime: container` only; the playbook
   refuses each on the host. Each is left out by default, and the
@@ -73,10 +83,11 @@ read, but it has not been run end to end on real hardware.
 
   With them and secret variables, one box hosts environments of unrelated
   owners: none sees another's credentials or code. Such a box has every
-  environment in a container: sessions on the host run `podman` outside
-  their sandbox, as the user that owns every container's secrets, so the
-  playbook refuses `github`, and `secret_variables` on a container
-  environment, while any environment is on the host.
+  environment in a container: sessions on the host can run `podman`
+  outside their sandbox (`podman_outside_sandbox`), as the user that owns
+  every container's secrets, so the playbook refuses `github`, and
+  `secret_variables` on a container environment, while any environment is
+  on the host.
 - **Secret variables.** `secret_variables` on an environment lists the
   names of variables whose values are secret (a Terraform token, say), set
   in every new session. The values are `environment_secrets.<env>.<NAME>`
@@ -99,7 +110,7 @@ read, but it has not been run end to end on real hardware.
   `session-env` folder. Environments on the host all run as the agent
   user, so one's secret variables are not kept from another's sessions:
   what runs outside the sandbox (Claude Code, its hooks and MCP servers,
-  `podman`) can read the file. They are kept from container environments.
+  and `podman` with `podman_outside_sandbox`) can read the file. They are kept from container environments.
   For a secret no other environment may have, use a container.
 - **Logins and setups, if you want them.** A box with several Claude
   logins and several kinds of work can list them apart, as `logins` and
@@ -113,11 +124,17 @@ read, but it has not been run end to end on real hardware.
 - **Environments set up like a cloud environment.** Each environment can
   have its own network access (none, limited or full), more hosts,
   environment variables and a setup script, which runs as root before its
-  agent server starts. They are set in `group_vars/all.yml`; Nucarium Watch
+  agent server starts, as a cloud environment's does: it is your script,
+  from the settings, and it installs system packages. They are set in `group_vars/all.yml`; Nucarium Watch
   shows them, read-only, and says when a setup script fails. The network
   setting governs the commands agents run in the sandbox; Claude Code's own
   WebFetch tool is not one of them, and can still fetch a page once a
-  permission prompt is approved, even with `network: none`. A script or a
+  permission prompt is approved, even with `network: none`. In a container,
+  every network reaches Claude's own hosts, which its agent server needs,
+  so `none` is Claude and nothing else. No network reaches a private
+  address, the LAN and the tailnet included, unless the environment is
+  `limited` and `allowed_hosts` names the address itself (`10.0.0.5`,
+  `10.0.0.5:5432`). A script or a
   variable's value with `{{`, `{%` or `{#` in it (`${#list[@]}`,
   `--format '{{.Names}}'`) needs `!unsafe` after its key, as in
   `setup_script: !unsafe |`, or Ansible reads it as a template. In a
@@ -135,27 +152,49 @@ read, but it has not been run end to end on real hardware.
   not started), yq, tmux, vim and nano. They reach every host a cloud
   session reaches by default, plus `sandbox_extra_allowed_domains`, unless
   their environment's `network` says none or full.
-  Commands may write only where `vars/sandbox.yml` says: the nucleus (the
-  bare repositories in `~/workspace/.repos/` included), the package and
-  build caches (`~/.cache`, `~/.npm`, pnpm's store and lock folders, `~/go`,
-  `~/.cargo`, `~/.rustup`, `~/.m2`, `~/.gradle`), `/tmp` and `/var/tmp`.
-  Everything else in the home stays read-only, every dotfile included, and so
-  do `~/go/bin`, `~/.cargo/bin` and each bare repository's `hooks/` and
-  `config`, because a change to any of them would
-  reach a program that runs outside the sandbox. So do `AGENTS.md`,
-  `CLAUDE.md`, `.mcp.json`, `.claude/` and `.seeds/` at the nucleus's root,
-  which every later session reads. Nor may they read the box's own
-  sign-ins: each Claude login's `.credentials.json`, and `nucleated`'s
-  folder (`~/.config/nucleated`), which holds the Watch machine token and
-  the notifier's token. They can still read the commit-signing key and the
-  packages token, because `git commit` and `npm install` run inside the
-  sandbox and need them. Nor may they read what
-  container environments hold: their own Git settings and signing keys
-  (`/etc/nucarium/environments/*/box`, and the setups' keys in
+  Commands may write only their session's folder and where
+  `vars/sandbox.yml` says: the bare repositories in `~/workspace/.repos/`,
+  `~/.cache`, pnpm's store and lock folders, `/tmp` and `/var/tmp`. A
+  repository cloned since the playbook last ran is writable whole, its
+  `hooks/` and `config` included, until it runs again. A session's
+  tools keep their caches and homes in `~/.cache/sandbox`: npm's cache,
+  Corepack, Gradle, Go, Cargo and Maven, the caches of pip, uv and Poetry,
+  wrangler's logs, and whatever follows `XDG_CACHE_HOME`. Everything else in
+  the home stays read-only, every dotfile included, and so do `~/go`,
+  `~/.cargo`, `~/.m2`, `~/.npm`, `~/.gradle`, `~/.rustup`, the caches in
+  `~/.cache/node`, `~/.cache/go-build`, `~/.cache/pip`, `~/.cache/uv` and
+  `~/.cache/pypoetry`, and each bare repository's `hooks/`, `config` and
+  `FETCH_HEAD`, because a change to any of them would reach a program that
+  runs outside the sandbox. Install Rust toolchains and targets outside a
+  session, as `agent` over SSH. The rest of the nucleus is
+  read-only too: other sessions' folders, and `AGENTS.md`, `CLAUDE.md`,
+  `.mcp.json`, `.claude/` and `.seeds/` at its root, which every later
+  session reads. Nor can they read `.seeds/.checkouts`, where `nucleate`
+  checks out each new worktree before it moves it into its session, or
+  `.worktrees/.checkouts` in a container environment's nucleus, where
+  that environment's `nucleate` does the same. No
+  session loads `CLAUDE.local.md` or another instruction file from the
+  folders above its own, but for the nucleus's `AGENTS.md` and
+  `CLAUDE.md`. `podman` and `docker` run in the sandbox, where they do
+  not work; `podman_outside_sandbox: true` runs them without it, as the
+  agent user, with every login, token and secret on the box in reach.
+  Commands cannot open a Unix socket, and cannot reach the agent user's
+  bus, its systemd, Podman or gpg sockets, or the agent servers' tmux
+  sockets. Nor may they read the box's own sign-ins: each Claude login's
+  `.credentials.json`, `nucleated`'s folder (`~/.config/nucleated`), which
+  holds the Watch machine token and the notifier's token, and wrangler's
+  (`~/.config/.wrangler`). They can still read the commit-signing key and
+  the packages token in `~/.npmrc`, because `git commit` and `npm install`
+  run inside the sandbox and need them; the token is a session variable,
+  `NODE_AUTH_TOKEN`, only with `npm_token_in_sessions: true`. Nor may they
+  read what container environments hold: their own Git settings and signing
+  keys (`/etc/nucarium/environments/<env>/box`, and the setups' keys in
   `/etc/nucarium/setups`), the agent user's Podman storage
   (`~/.local/share/containers`, with their secret variables), and the
   nucleus and login of each that has had a GitHub identity of its own. Nor
   the files that hold the secret variables of environments on the host.
+  `limited` reaches no gist or telemetry intake; add one with
+  `sandbox_extra_allowed_domains`.
   Two things still differ
   from a cloud session: agents are not root, so they cannot install system
   packages or start PostgreSQL and Redis themselves, and the box runs the
@@ -179,7 +218,7 @@ read, but it has not been run end to end on real hardware.
 
 | | |
 |---|---|
-| **Hardware** | An x86_64 mini PC with a TPM and Secure Boot. The reference build is an ASUS NUC 16 Pro with 64 GB of memory and a 2 TB NVMe SSD, on a USB-connected UPS. A virtual machine works with `nut_enabled: false`. An aarch64 (arm64) machine with UEFI, a TPM and Secure Boot works too, as community-supported: see [Architectures](#architectures). |
+| **Hardware** | An x86_64 mini PC with a TPM and Secure Boot. The reference build is an ASUS NUC 16 Pro with 64 GB of memory and a 2 TB NVMe SSD, on a USB-connected UPS. A virtual machine works with `nut_enabled: false`, and, without Secure Boot, `secure_boot_required: false`. An aarch64 (arm64) machine with UEFI, a TPM and Secure Boot works too, as community-supported: see [Architectures](#architectures). |
 | **On the box** | Ubuntu Server 26.04 LTS, installed with an encrypted disk. `autoinstall.yml` writes the answers for an unattended install. |
 | **On your workstation** | Ansible, the 1Password CLI (`op`), signed in, and an SSH key. |
 | **Accounts** | A Claude subscription that includes Remote Control, a Tailscale tailnet, a GitHub organisation where you can create a GitHub App, and 1Password. A Nucarium Watch account is optional. |
@@ -275,19 +314,19 @@ Roles run in this order. Each has a tag of the same name.
 | Role | Does |
 |---|---|
 | `base` | Updates, packages, time zone, no sleep, automatic security updates, file-watcher limits, TRIM through the encryption layer, Ubuntu Pro and Livepatch |
-| `tpm` | Binds the disk key to the TPM, saves a disk-header backup to `out/` on your workstation, sets the boot-menu password, and reboots to prove the unattended unlock |
-| `network` | Tailscale (tagged), SSH hardening, firewall |
+| `tpm` | Stops unless Secure Boot is on and `secret_refs.grub_password` is given (a box without Secure Boot sets `secure_boot_required: false`, and one with no boot-menu password `grub_password_required: false`), or when a TPM binding the disk already has no longer unseals and says how to replace it. Binds the disk key to the TPM, saves a disk-header backup to `out/` on your workstation, sets the boot-menu password (its hash root's alone), removes the disk passphrase from the copies the installer leaves in `/var/log/installer` and cloud-init's folders, and reboots to prove the unattended unlock |
+| `network` | Tailscale (tagged), from its own package source, SSH hardening, firewall |
 | `nut` | UPS monitoring and the low-battery shutdown. Skipped when `nut_enabled` is false |
-| `users` | The `agent` and `broker` users, the folder the broker hands tokens over in (`/run/agent-tokens`), and the sandbox check: a bwrap inside a bwrap as the agent user, as Claude Code's sandbox runs. If AppArmor blocks it, installs the recipe's own bwrap profile in place of Ubuntu's `bwrap-userns-restrict` and checks again |
-| `toolchain` | GitHub CLI, Go, Node, pnpm, the commit-signing key and Git identity |
-| `cloud_parity` | What a Claude Code cloud session has: Playwright's Chromium (for `playwright_version`) and its system libraries in `/opt/pw-browsers`, Chrome for Testing, Node under `/opt`, the Python tools, Rust, Java with Maven and Gradle, the C/C++ tools, `docker` on Podman, PostgreSQL and Redis, the cloud session's variables for login shells, and pnpm's lock folders at every login |
+| `users` | The `agent` and `broker` users, the folder the broker hands tokens over in (`/run/agent-tokens`), and the sandbox check: a bwrap inside a bwrap as the agent user, as Claude Code's sandbox runs. If AppArmor blocks it, installs the recipe's own bwrap profile in place of Ubuntu's `bwrap-userns-restrict` and checks again. Only root and the agent user may run `bwrap` |
+| `toolchain` | GitHub CLI, Go, Node, pnpm, the commit-signing key and Git identity. Go and fnm are pinned releases, each checked against its pinned SHA-256 (`roles/toolchain/defaults/main.yml`, `vars/main.yml`); a `go_version` with no pinned SHA-256 there stops the playbook. Each outside package source's signing key (GitHub CLI, Tailscale) is used only if it is one of the fingerprints the recipe pins. Once, moves the tool folders sessions could write under earlier recipes (`~/.npm`, `~/.cache/node`, `~/.cache/go-build`, `~/.cache/pip`, `~/.cache/uv`, `~/.cache/pypoetry`, `~/go/pkg`, `~/.cargo/registry`, `~/.cargo/git`, `~/.rustup`, `~/.m2`, `~/.gradle`) into `~/.local/share/nucarium/set-aside/<time>/`, and does it again on each run until the claude role has written the sandbox settings that keep them read-only. It stops while an agent server or a claude session started by hand runs on the host |
+| `cloud_parity` | What a Claude Code cloud session has: Playwright's Chromium (for `playwright_version`) and its system libraries in `/opt/pw-browsers`, Chrome for Testing, Node under `/opt`, the Python tools, Rust (its stable toolchain installed again where `~/.rustup` was set aside), Java with Maven and Gradle, the C/C++ tools, `docker` on Podman, PostgreSQL and Redis, the cloud session's variables for login shells, and pnpm's lock folders at every login. yq, rustup-init, Chrome for Testing and the Python tools are pinned releases, the first three checked against pinned SHA-256s; a `chrome_for_testing_version` with none in `roles/cloud_parity/defaults/main.yml` stops the playbook. The base image of container environments pins the same |
 | `broker` | The GitHub App key and the timer that mints fresh GitHub tokens every 20 minutes, each for named repositories and the permissions in `github_app_token_permissions`: the host's (`/run/agent-tokens/github`, for the box's `repos` and every environment's), and one for each environment that uses the App (`/run/agent-tokens/environments/<name>/github`, for its own repositories) |
-| `claude` | Claude Code and, for each login, its settings file: sandbox (required, with no unsandboxed retry, the paths it may write, and the hosts its environment's `network` allows; off in a container, which is the boundary there), update channel, deny rules, the session hook (GitHub token and the environment's variables and, on the host, secret variables; root's, in `/usr/local/lib/nucarium/session-env.sh`) and the `nucleated hook` entries. Also your `agent-context/` files |
-| `workspace` | Downloads the pinned release of `nucleate` and `nucleated`, verifies its SHA-256, and installs both for the agent user. With an environment on the host, creates the nucleus with `nucleate init`, makes each repository available with `nucleate clone`, makes sure `AGENTS.md`, `CLAUDE.md` and `.mcp.json` are there (empty when you have none), so that the sandbox can hold them read-only, and registers the worktree hooks and the `nucleate` MCP server for each login on the host; with none, makes no nucleus and removes the host's `nucleate` config, leaving an existing `~/workspace` alone. For each container environment, its own nucleus, `~/workspace-<name>`, made and cloned on the host only while it is new, with its `.claude/`, `AGENTS.md`, `CLAUDE.md` and `.mcp.json` |
-| `env_runtime` | For environments with `runtime: container`: their base image, Ubuntu 24.04 with what a Claude Code cloud session has, for root, built by the agent user's Podman from `roles/env_runtime/files/base/Containerfile` and the pins in `group_vars/all.yml` as `localhost/nucarium-base:<hash>`, and tagged `:current`, built again only when the Containerfile or a pin changes; each one's two networks and its proxy, which never connects to the box itself; the builder of their images (`nucarium-env-build`, with the agent user's units `nucarium-env-build@<name>` and `nucarium-env-check@<name>`); and the box's Git identity, signing key and packages token as the containers see them, root's, in `/etc/nucarium/box/`, or an environment's own identity and signing key in `/etc/nucarium/environments/<name>/box/` (for the pairs of a setup, a copy of the setup's key, kept in `/etc/nucarium/setups/<setup>/`); and each one's secret variables, as the agent user's Podman secrets. Does nothing on a box with no such environment. Runs before `env_setup` |
+| `claude` | Claude Code (a pinned release, `claude_code_version` in `roles/claude/vars/main.yml`, checked against its manifest's SHA-256; it then updates itself) and, for each login, its settings file: sandbox (required, with no unsandboxed retry, the paths it may write, and the hosts its environment's `network` allows; off in a container, which is the boundary there), update channel, deny rules, the session hook (GitHub token and the environment's variables and, on the host, secret variables; root's, in `/usr/local/lib/nucarium/session-env.sh`) and the `nucleated hook` entries. Also your `agent-context/` files |
+| `workspace` | Downloads the pinned release of `nucleate` and `nucleated`, verifies its SHA-256, and installs both for the agent user. With an environment on the host, creates the nucleus with `nucleate init`, makes each repository available with `nucleate clone`, makes each bare repository's `hooks/`, `config` and `FETCH_HEAD` where one is missing, a link or the wrong kind (and stops on a `config` that is a link, a hard link or not a file, naming it), makes sure `AGENTS.md`, `CLAUDE.md` and `.mcp.json` are there (empty when you have none), so that the sandbox can hold them read-only, and registers the worktree hooks and the `nucleate` MCP server for each login on the host; with none, makes no nucleus and removes the host's `nucleate` config, leaving an existing `~/workspace` alone. For each container environment, its own nucleus, `~/workspace-<name>`, made and cloned on the host only while it is new, with its `.claude/`, `AGENTS.md`, `CLAUDE.md` and `.mcp.json` |
+| `env_runtime` | For environments with `runtime: container`: their base image, Ubuntu 24.04 with what a Claude Code cloud session has, for root, built by the agent user's Podman from `roles/env_runtime/files/base/Containerfile` and the pins in `group_vars/all.yml` as `localhost/nucarium-base:<hash>`, and tagged `:current`, built again only when the Containerfile or a pin changes; each one's two networks and its proxy, which never connects to the box itself or to a private address its rules do not name, with a timer of root's that tells the proxies the box's addresses again when they change (`nucarium-proxy-box`); the builder of their images (`nucarium-env-build`, with the agent user's units `nucarium-env-build@<name>` and `nucarium-env-check@<name>`); and the box's Git identity, signing key and packages token as the containers see them, root's, in `/etc/nucarium/box/`, or an environment's own identity and signing key in `/etc/nucarium/environments/<name>/box/` (for the pairs of a setup, a copy of the setup's key, kept in `/etc/nucarium/setups/<setup>/`); and each one's secret variables, as the agent user's Podman secrets. Does nothing on a box with no such environment. Runs before `env_setup` |
 | `env_setup` | Each environment's variables, setup script, start script, repository list and runtime, root's, in `/etc/nucarium/environments/<name>/`, with the secret variables of an environment on the host (`secret-variables.sh`, which only root and the agent user read), and `nucarium-env-setup@<name>.service`, which records how the script went in `/var/lib/nucarium/environments/<name>.setup.json` and never restarts an agent server. On the host it runs the script at boot and whenever it changes. In a container it builds the environment's image, `localhost/nucarium-env-<name>`, from its base image and script, on its network, whenever one of them, the variables or the network changes, and at boot does nothing when the image is up to date. Also `<name>.json` beside it, the summary `nucleated` reports to Watch: the network, the repositories, and how many hosts and variables, never their values |
 | `agent_servers` | One agent server per entry in `environments` (or per login and setup pair), under one shared memory cap: on the host `agent-server@<name>.service`, which waits while its environment's setup script runs; in a container `agent-env-<name>.service`, a quadlet unit, root's, that starts the environment's image with its own nucleus, its own folder of the broker's tokens and the box's tools mounted, and never the shared nucleus or the host's tokens. Only the unit of an environment's `runtime` is enabled, the two never run at once, and a switch takes effect when the running one stops by itself. Enabled, not started |
-| `day2` | `nucleated`: its configuration, generated from `environments`, the UPS's name, `box_notify_url`, `watch_worktree_actions` and `watch_session_names`, its unit, and the sign-in to Nucarium Watch if you gave a token, the configuration its hook reads inside a container (`~/.config/nucleated-hook/`, no token), and, with a container environment, its check of each repository's git config enforced. Also the two jobs the daemon does not own: a weekly cleanup of container images (the environments' old image tags included), the pnpm store and the journal, and the nightly encrypted backup if configured |
+| `day2` | `nucleated`: its configuration, generated from `environments`, the UPS's name, `box_notify_url`, `watch_worktree_actions` and `watch_session_names`, its unit, and the sign-in to Nucarium Watch if you gave a token, the configuration its hook reads inside a container (`~/.config/nucleated-hook/`, no token), and, with a container environment, its check of each repository's git config enforced. Also the two jobs the daemon does not own: a weekly cleanup of container images (the environments' old image tags included) and the journal, and the nightly encrypted backup if configured |
 
 ## Reporting to Nucarium Watch
 
@@ -378,6 +417,10 @@ Re-running `site.yml` is safe: it only changes what differs. To change
 anything on the box, edit the settings or the files here and run it again.
 Don't edit the installed copies on the box; the next run overwrites them.
 
+The first run of this version on a box set up by an earlier one stops while
+an agent server or a claude session started by hand runs on the host, and
+says which. Stop them, run the playbook again, then start them.
+
 ```bash
 ansible-playbook site.yml --check --diff     # show what would change
 ansible-playbook site.yml --tags workspace   # one role
@@ -394,6 +437,8 @@ what a real run would do.
 | Make another repository available | `repos` (and the GitHub App's selected repositories) | `--tags broker,workspace`: the broker's tokens name each repository, so it comes first |
 | Change what the GitHub App's tokens may do | `github_app_token_permissions` (and the App's own permissions, which it cannot exceed) | `--tags broker` |
 | Allow agents another website | `sandbox_extra_allowed_domains` | `--tags claude` |
+| Run `podman` and `docker` without the sandbox | `podman_outside_sandbox: true` | `--tags claude`; new sessions see it |
+| Give sessions the packages token as `NODE_AUTH_TOKEN` | `npm_token_in_sessions: true` | `--tags claude`; new sessions see it |
 | Change what one environment's sessions can reach | `network` or `allowed_hosts` in `environments` | `--tags claude,env_setup`; new sessions see it. In a container, `--tags env_runtime,env_setup`: its proxy applies it at once, and its image is built again |
 | Set an environment's variables | `variables` in `environments` | `--tags env_setup`; new sessions see them. In a container its image is built again too |
 | Add or change an environment's setup script | `setup_script` in `environments` | `--tags env_setup`; the script runs at once, and no agent server is restarted. In a container, `--tags env_runtime,env_setup`: the image is built again, and the server takes it up at its next start |
@@ -411,8 +456,11 @@ what a real run would do.
 | Show sessions in Watch by their names | `watch_session_names` | `--tags day2` |
 | Renew the packages token | the 1Password item | `--tags toolchain`, and `env_runtime` too if an environment runs in a container |
 
-The playbook never restarts an agent server, because that ends its sessions.
-Do it yourself at a quiet moment, as `agent` on the box:
+The playbook never restarts an agent server, because that ends its sessions,
+with one exception: a running container that has a folder of the broker's
+tokens other than the one its unit names, as one started by an earlier
+recipe does, is restarted. Otherwise do it yourself at a quiet moment, as
+`agent` on the box:
 
 ```bash
 systemctl --user restart agent-server@main.service
@@ -433,7 +481,7 @@ nucleated status                      # what Watch would show
 nucleated check                       # is the daemon set up correctly
 nucleate whoami                       # is the box signed in to Watch
 systemctl --user status agent-server@main.service nucleated.service
-tmux -L agent-main attach             # the server's own output; Ctrl+B then D leaves
+tmux -S "$XDG_RUNTIME_DIR/agent-servers/main/tmux" attach   # the server's own output; Ctrl+B then D leaves
 journalctl --user -u nucleated -n 50
 cat /var/lib/nucarium/environments/main.setup.json   # the setup script's last run
 ```
@@ -492,7 +540,9 @@ committed to your copy of it.
   GitHub App's one-hour tokens. A container environment has only its own
   folder of it, `/run/agent-tokens/environments/<name>`, with a GitHub
   token for its own repositories. The backup
-  credentials are root's, in `/etc/restic/env`. The packages token is in
+  credentials are root's, in `/etc/restic/env`, each value quoted so that
+  sourcing the file runs nothing. The disk passphrase is removed from the
+  copies the installer leaves on the box. The packages token is in
   `~agent/.npmrc`, which is why it can only download; a container
   environment has it in `/etc/nucarium/box/npmrc` for npm and as the agent
   user's Podman secret `nucarium-npm-token`, which every process in the
@@ -598,8 +648,9 @@ Choices this recipe makes where the product leaves room:
   worktree hooks, because Claude Code names a Remote Control server after its
   folder: each environment then shows under its own name in the Claude app.
 - **The weekly disk cleanup stays outside the daemon.** `nucleated` cleans up
-  sessions; container images, the pnpm store and the journal are pruned by
-  `agent-gc.timer`.
+  sessions; container images and the journal are pruned by
+  `agent-gc.timer`. It runs nothing from a folder sandboxed commands write,
+  so it leaves pnpm's store alone.
 
 ## Not covered
 

@@ -13,3 +13,30 @@ RestartSec=30
 # installed on, a permission it does not have). Trying again in 30 seconds
 # changes nothing; the timer tries again, and the settings need changing.
 RestartPreventExitStatus=2
+# It reads the App's key in /etc/agent-broker, writes the tokens in
+# /run/agent-tokens, and talks to api.github.com: nothing else.
+ProtectSystem=strict
+ReadWritePaths=/run/agent-tokens
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+ProcSubset=pid
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+UMask=0027

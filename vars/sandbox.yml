@@ -11,32 +11,62 @@
 # the sandbox, so a write there would let a command escape it. Add a folder
 # here only if nothing outside the sandbox runs code from it.
 #
-# Besides these, a session may write its own folder, the nucleus (the bare
-# repositories hold every session's git data), /tmp, /var/tmp and pnpm's lock
-# folders in the agent user's runtime folder.
+# Besides these, a session may write its own folder, the bare repositories
+# in the nucleus, /tmp, /var/tmp and pnpm's lock folders in the agent user's
+# runtime folder.
+#
+# Not here, so read-only, though tools write them: the folders programs
+# outside the sandbox run code from. npx keeps the packages it runs, an MCP
+# server's among them, in ~/.npm; Gradle runs ~/.gradle/init.d; rustup's
+# proxies in ~/.cargo/bin run the toolchains in ~/.rustup; Cargo builds the
+# crates in ~/.cargo/registry, running their build scripts; Go builds the
+# modules in ~/go/pkg/mod; Maven runs the plugins in ~/.m2/repository and
+# reads ~/.m2/settings.xml; wrangler keeps its sign-in in
+# ~/.config/.wrangler. A session's tools keep their caches and homes in
+# ~/.cache/sandbox instead (session-env.sh, the claude role), and Rust
+# toolchains and targets are installed outside a session.
+#
+# One exception stays writable: pnpm's store, ~/.local/share/pnpm, which
+# pnpm outside a session links packages from. A session's pnpm has no
+# setting it is known to honour from the environment that would move it.
 sandbox_agent_dirs:
   - .cache
-  - .npm
   - .local/share/pnpm
   - .local/state
-  - go
-  - .cargo
-  - .rustup
-  - .m2
-  - .gradle
-  - .config/.wrangler
 
-# Read-only inside those folders: the ones on PATH and the configuration that
-# names programs to run. go/bin and .cargo/bin are on the agents' PATH, which
-# commands excluded from the sandbox (podman, docker) inherit, so a binary
-# written there could run unsandboxed. The nucleate download cache is
-# unpacked by the playbook. nucleated's state holds the spool its hooks write
-# session events to, and what it reports to Watch: a sandboxed command that
-# could write it could report sessions that never happened.
-sandbox_agent_dirs_protected:
-  - go/bin
-  - .cargo/bin
-  - .cargo/config
-  - .cargo/config.toml
-  - .cache/nucarium
-  - .local/state/nucleated
+# Read-only inside those folders: what programs outside the sandbox run code
+# from, and what nucleated reports. In ~/.cache, the caches of Corepack
+# (node/, whose corepack/ holds the pnpm that pnpm outside a session runs),
+# Go's builds, pip, uv and Poetry; a session's are in ~/.cache/sandbox. The
+# nucleate download cache, which the playbook unpacks. nucleated's state,
+# with the spool its hooks write session events to and what it reports to
+# Watch: a sandboxed command that could write it could report sessions that
+# never happened. Each is a folder directly in a writable one, so that it is
+# where the sandbox holds it read-only and cannot be moved aside with the
+# folder it is in, and each is made before any session starts (the
+# cloud_parity, claude and workspace roles), since the sandbox can only hold
+# what is there.
+sandbox_caches_protected:
+  - node
+  - go-build
+  - pip
+  - uv
+  - pypoetry
+sandbox_agent_dirs_protected: >-
+  {{ (sandbox_caches_protected | map('regex_replace', '^', '.cache/') | list) + ['.cache/nucarium', '.local/state/nucleated'] }}
+
+# In each bare repository of the host's nucleus, what sandboxed commands may
+# not write (claude_sandbox_deny_write in the claude role says why), and
+# what kind each is. The workspace role makes each one that is missing,
+# before any session starts, and replaces one that is a link, a hard link or
+# of the wrong kind, but stops on such a kept-file (config, which holds the
+# repository's remote) rather than empty it.
+sandbox_bare_protected:
+  hooks: directory
+  config: kept-file
+  FETCH_HEAD: file
+
+# The record that the tool folders sandboxed commands could write under
+# earlier recipes have been set aside (roles/toolchain/tasks/set-aside.yml),
+# in the agent user's home, where no sandboxed command may write.
+tool_folders_record: .local/share/nucarium/tool-folders-set-aside

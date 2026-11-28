@@ -1,0 +1,20 @@
+---
+# The keys the GitHub CLI signs its package source with, as its install
+# guide lists them (github.com/cli/cli, docs/install_linux.md, read
+# 2026-11-29). Its keyring holds both.
+toolchain_github_cli_key_fingerprints:
+  - 2C6106201985B60E6C7AC87323F3D4EA75716059
+  - 7F38BBB59D064DBCB3D84D725612B36462313325
+
+# fnm, the agent user's Node version manager, at a pinned release. Each
+# archive's SHA-256 is the digest GitHub shows for the release's asset
+# (github.com/Schniz/fnm/releases/tag/v1.39.0), checked against a download
+# of it, 2026-11-29. Each holds the one binary, fnm.
+toolchain_fnm_version: "1.39.0"
+toolchain_fnm_assets:
+  amd64:
+    name: fnm-linux.zip
+    sha256: 7807664f39d39fc518da1c35ba0181e4b3267603c4b1dedeb4b5fc6ae440a224
+  arm64:
+    name: fnm-arm64.zip
+    sha256: 4eaff58b2c5bf30d0934027572dd0b5bbb60d2a1af309230b53662d4b1d45599

@@ -69,6 +69,32 @@
   changed_when: true
   when: users_tmpfiles is changed
 
+# Only root and the agent user may run bwrap: the AppArmor profile below lets
+# it make user namespaces, which Ubuntu otherwise keeps from every
+# unprivileged user. dpkg keeps the mode across upgrades of bubblewrap.
+- name: Look up the agent user's group
+  ansible.builtin.command: id -gn {{ agent_user | quote }}
+  register: users_agent_group
+  check_mode: false
+  changed_when: false
+
+- name: Check who may run bwrap
+  ansible.builtin.command: dpkg-statoverride --list /usr/bin/bwrap
+  register: users_bwrap_override
+  check_mode: false
+  changed_when: false
+  failed_when: users_bwrap_override.rc not in [0, 1]
+
+- name: Let only root and the agent user run bwrap
+  ansible.builtin.shell: |
+    set -eu
+    dpkg-statoverride --remove /usr/bin/bwrap 2>/dev/null || true
+    dpkg-statoverride --update --add root {{ users_agent_group.stdout | quote }} 0750 /usr/bin/bwrap
+  args:
+    executable: /bin/bash
+  changed_when: true
+  when: users_bwrap_override.stdout | trim != 'root ' ~ users_agent_group.stdout ~ ' 750 /usr/bin/bwrap'
+
 # Claude Code's sandbox starts bwrap, and inside it a helper that makes a
 # second, nested user namespace. Ubuntu's own profile for bwrap
 # (bwrap-userns-restrict) allows the first but moves everything inside to

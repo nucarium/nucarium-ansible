@@ -58,15 +58,14 @@
         mode: "0700"
 
     - name: Install the backup credentials
-      ansible.builtin.copy:
-        dest: /etc/restic/env
-        content: |
-          RESTIC_REPOSITORY={{ secrets.restic_repository }}
-          RESTIC_PASSWORD={{ secrets.restic_password }}
-          AWS_ACCESS_KEY_ID={{ secrets.restic_access_key_id }}
-          AWS_SECRET_ACCESS_KEY={{ secrets.restic_secret_access_key }}
-        mode: "0600"
-      no_log: true
+      ansible.builtin.include_tasks: restic-credentials.yml
+      vars:
+        day2_restic_env_file: /etc/restic/env
+        day2_restic_env:
+          RESTIC_REPOSITORY: "{{ secrets.restic_repository }}"
+          RESTIC_PASSWORD: "{{ secrets.restic_password }}"
+          AWS_ACCESS_KEY_ID: "{{ secrets.restic_access_key_id }}"
+          AWS_SECRET_ACCESS_KEY: "{{ secrets.restic_secret_access_key }}"
 
     - name: Install the backup service
       ansible.builtin.template:

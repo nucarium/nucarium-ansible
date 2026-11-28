@@ -132,6 +132,61 @@
     loop_var: env
     label: "{{ env.name }}"
 
+# And again whenever the box's addresses change between runs: a timer of
+# root's reads them every 30 seconds and rewrites each box.json that
+# differs (files/proxy-box/nucarium-proxy-box). Only on a box with a
+# container environment.
+- name: Keep the box's addresses up to date between runs
+  become: true
+  when: env_runtime_proxy_environments | length > 0
+  block:
+    - name: Install what rewrites them
+      ansible.builtin.copy:
+        src: proxy-box/{{ item.name }}
+        dest: "{{ item.dest }}/{{ item.name }}"
+        owner: root
+        group: root
+        mode: "{{ item.mode }}"
+      loop:
+        - {name: nucarium-proxy-box, dest: /usr/local/sbin, mode: "0755"}
+        - {name: nucarium-proxy-box.service, dest: /etc/systemd/system, mode: "0644"}
+        - {name: nucarium-proxy-box.timer, dest: /etc/systemd/system, mode: "0644"}
+      loop_control:
+        label: "{{ item.name }}"
+      register: env_runtime_proxy_box_units
+
+    - name: Start its timer
+      ansible.builtin.systemd_service:
+        name: nucarium-proxy-box.timer
+        enabled: true
+        state: started
+        daemon_reload: "{{ env_runtime_proxy_box_units is changed }}"
+
+- name: Stop keeping them on a box with no container environment
+  become: true
+  when: env_runtime_proxy_environments | length == 0
+  block:
+    - name: Look for its timer
+      ansible.builtin.stat:
+        path: /etc/systemd/system/nucarium-proxy-box.timer
+      register: env_runtime_proxy_box_timer
+
+    - name: Stop its timer
+      ansible.builtin.systemd_service:
+        name: nucarium-proxy-box.timer
+        enabled: false
+        state: stopped
+      when: env_runtime_proxy_box_timer.stat.exists
+
+    - name: Remove it
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - /usr/local/sbin/nucarium-proxy-box
+        - /etc/systemd/system/nucarium-proxy-box.service
+        - /etc/systemd/system/nucarium-proxy-box.timer
+
 - name: Write each environment's networks and proxy
   become: true
   ansible.builtin.template:

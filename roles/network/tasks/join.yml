@@ -1,0 +1,17 @@
+---
+# The auth key reaches tailscale on its standard input, never in its
+# arguments, which every user on the box can read while it runs.
+- name: Join the tailnet with the agent-box tag
+  ansible.builtin.command:
+    argv:
+      - tailscale
+      - up
+      - --auth-key=file:/dev/stdin
+      - --advertise-tags={{ tailscale_tag }}
+      - --hostname={{ inventory_hostname }}
+    stdin: "{{ secrets.tailscale_auth_key }}"
+  no_log: true
+  changed_when: true
+  when:
+    - secrets.tailscale_auth_key is defined
+    - network_ts.rc != 0 or (network_ts.stdout | from_json).BackendState != 'Running'

@@ -14,9 +14,16 @@ EnvironmentFile=%h/.config/agent-servers/%i.env
 ExecCondition={{ nucarium_lib_dir }}/agent-server-runtime is %i host
 # Its own tmux server, so this unit is active exactly while the server runs,
 # which is how nucleated tells that it is alive. tmux runs the server itself
-# in a scope of its own, beside this unit. Look at it with:
-# tmux -L agent-%i attach
-ExecStart=/usr/bin/tmux -L agent-%i new-session -d -s %i %h/.local/bin/agent-server
+# in a scope of its own, beside this unit. Its socket is in the agent user's
+# runtime folder, which sandboxed commands can neither read nor write (the
+# claude role), never in /tmp: a command that reached it could run anything
+# outside the sandbox. Kept when the unit stops, for the tmux server that
+# outlives it a moment. Look at it with:
+# tmux -S $XDG_RUNTIME_DIR/agent-servers/%i/tmux attach
+RuntimeDirectory=agent-servers/%i
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=yes
+ExecStart=/usr/bin/tmux -S %t/agent-servers/%i/tmux new-session -d -s %i %h/.local/bin/agent-server
 # Waits until the server has really gone (see the script), and succeeds when
 # it already has.
 ExecStop=%h/.local/bin/agent-server-stop %i

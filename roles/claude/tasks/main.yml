@@ -23,13 +23,50 @@
   become: true
   become_user: "{{ agent_user }}"
   block:
+    - name: Look for Claude Code
+      ansible.builtin.stat:
+        path: "{{ agent_home }}/.local/bin/claude"
+      register: claude_code_installed
+
+    # What Claude Code's install script does, at a pinned release and with
+    # nothing piped to a shell: the release's manifest gives the checksum,
+    # and the downloaded release installs itself.
     - name: Install Claude Code
-      ansible.builtin.shell: |
-        set -o pipefail
-        curl -fsSL https://claude.ai/install.sh | bash
-      args:
-        executable: /bin/bash
-        creates: "{{ agent_home }}/.local/bin/claude"
+      when: not claude_code_installed.stat.exists
+      vars:
+        claude_code_release: "{{ claude_code_releases }}/{{ claude_code_version }}"
+        claude_code_download: "{{ agent_home }}/.claude/downloads/claude-{{ claude_code_version }}-{{ nucarium_arch.claude }}"
+      block:
+        - name: Read the release's manifest
+          ansible.builtin.uri:
+            url: "{{ claude_code_release }}/manifest.json"
+            return_content: true
+          register: claude_code_manifest
+          check_mode: false
+
+        - name: Create the download folder
+          ansible.builtin.file:
+            path: "{{ agent_home }}/.claude/downloads"
+            state: directory
+            mode: "0700"
+
+        - name: Download Claude Code
+          ansible.builtin.get_url:
+            url: "{{ claude_code_release }}/{{ nucarium_arch.claude }}/claude"
+            dest: "{{ claude_code_download }}"
+            checksum: sha256:{{ (claude_code_manifest.content | from_json).platforms[nucarium_arch.claude].checksum }}
+            mode: "0700"
+
+        - name: Let the release install itself
+          ansible.builtin.command:
+            argv: ["{{ claude_code_download }}", install, "{{ claude_code_version }}"]
+            creates: "{{ agent_home }}/.local/bin/claude"
+
+      always:
+        - name: Remove the download
+          ansible.builtin.file:
+            path: "{{ claude_code_download }}"
+            state: absent
 
     - name: Create the first login's configuration folder
       ansible.builtin.file:
@@ -49,6 +86,85 @@
         loop_var: env
         label: "{{ env.name }}"
 
+    # A container environment's container gets these read-only, and does not
+    # start without them (agent-env-start).
+    - name: Create each container environment's login folders
+      ansible.builtin.file:
+        path: "{{ env_config_dir }}/{{ pair.1 }}"
+        state: directory
+        mode: "0755"
+      loop: "{{ environments | selectattr('name', 'in', nucarium_container_envs) | product(claude_login_dirs) | list }}"
+      loop_control:
+        loop_var: pair
+        label: "{{ pair.0.name }}: {{ pair.1 }}"
+      vars:
+        env: "{{ pair.0 }}"
+
+    # Read-only to sandboxed commands (vars/sandbox.yml), so made before any
+    # session starts: the sandbox can only hold what is there. A link a
+    # sandboxed command left in the place of one goes first.
+    - name: Look at the folders sandboxed commands may not write
+      ansible.builtin.stat:
+        path: "{{ agent_home }}/{{ item }}"
+      loop: "{{ claude_caches_made }}"
+      register: claude_caches
+
+    - name: Remove a link in the place of one
+      ansible.builtin.file:
+        path: "{{ item.stat.path }}"
+        state: absent
+      loop: "{{ claude_caches.results | selectattr('stat.islnk', 'defined') | selectattr('stat.islnk') | list }}"
+      loop_control:
+        label: "{{ item.item }}"
+
+    - name: Create those folders
+      ansible.builtin.file:
+        path: "{{ agent_home }}/{{ item }}"
+        state: directory
+        mode: "{{ '0700' if item in claude_caches_private else '0755' }}"
+      loop: "{{ claude_caches_made }}"
+
+    - name: The folder each container environment's nucleate checks new worktrees out in
+      ansible.builtin.import_tasks: ../../../tasks/container-checkouts.yml
+
+    # The agent user's socket folders that are there only once a program
+    # has made them, made at every login, and now (claude_sandbox_socket_dirs).
+    - name: Create the user tmpfiles folder
+      ansible.builtin.file:
+        path: "{{ agent_home }}/.config/user-tmpfiles.d"
+        state: directory
+        mode: "0755"
+
+    - name: Declare the socket folders the sandbox denies
+      ansible.builtin.copy:
+        dest: "{{ agent_home }}/.config/user-tmpfiles.d/sandbox-sockets.conf"
+        content: |
+          # Folders the sandbox denies to sandboxed commands, made at login so that it holds them.
+          {% for path in claude_sandbox_socket_dirs %}
+          d {{ path }} 0700 - - -
+          {% endfor %}
+        mode: "0644"
+
+    - name: Create them now
+      ansible.builtin.file:
+        path: "{{ item | replace('%t', '/run/user/' ~ agent_uid) }}"
+        state: directory
+        mode: "0700"
+      loop: "{{ claude_sandbox_socket_dirs }}"
+
+    # Every bare repository in the host's nucleus, which the sandbox lets
+    # sessions write one by one (claude_bare_repos in vars/main.yml).
+    - name: Find the bare repositories in the host's nucleus
+      ansible.builtin.find:
+        paths: "{{ nucleus_root }}/.repos"
+        file_type: directory
+        patterns: "*.git"
+        recurse: true
+        depth: 2
+        hidden: true
+      register: claude_bare_find
+      when: nucarium_host_envs | length > 0
+
     # On the host the sandbox keeps each command in; in a container the
     # container does, and the sandbox is off inside it.
     - name: Install each login's settings (sandbox, update channel, deny rules, hooks)
@@ -60,6 +176,9 @@
       loop_control:
         loop_var: env
         label: "{{ env.name }}"
+
+    - name: Record that the tool folders were set aside, now the settings keep them read-only
+      ansible.builtin.import_tasks: ../../../tasks/tool-folders-record.yml
 
     # Where earlier versions of the recipe kept the hook, which the agent
     # user could rewrite. Every login's settings now name the one above.
@@ -115,6 +234,33 @@
         loop_var: env
         label: "{{ env.name }}"
       when: (playbook_dir ~ '/agent-context/CLAUDE.md') is file
+
+    # A container environment's container gets its login's CLAUDE.md
+    # read-only, and does not start without one (agent-env-start): an empty
+    # one when agent-context/ has none, in place of whatever is there.
+    - name: Give each container environment's login a CLAUDE.md
+      ansible.builtin.copy:
+        content: ""
+        dest: "{{ env_config_dir }}/CLAUDE.md"
+        mode: "0644"
+      loop: "{{ environments | selectattr('name', 'in', nucarium_container_envs) | list }}"
+      loop_control:
+        loop_var: env
+        label: "{{ env.name }}"
+      when: not (playbook_dir ~ '/agent-context/CLAUDE.md') is file
+
+    # And an empty loop.md, which it gets read-only too: the prompt /loop
+    # runs with none given, which a session could otherwise leave there for
+    # the next.
+    - name: Give each container environment's login an empty loop.md
+      ansible.builtin.copy:
+        content: ""
+        dest: "{{ env_config_dir }}/loop.md"
+        mode: "0644"
+      loop: "{{ environments | selectattr('name', 'in', nucarium_container_envs) | list }}"
+      loop_control:
+        loop_var: env
+        label: "{{ env.name }}"
 
     - name: Install skills for each login
       ansible.builtin.copy:

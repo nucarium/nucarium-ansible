@@ -396,6 +396,79 @@ class BoxRefusals(AddonCase):
         self.assertIsNotNone(self.server("api.anthropic.com").error)
 
 
+class PrivateRefusals(AddonCase):
+    """No mode reaches a private, shared or tailnet address, by address or
+    by a name that resolves to one, unless limited's list names that
+    address itself."""
+
+    PRIVATE = ["10.0.0.5", "172.16.3.4", "172.31.255.254", "192.168.50.1", "100.64.0.9", "100.127.255.1",
+               "192.0.0.8", "198.18.0.1", "224.0.0.251", "240.0.0.1", "255.255.255.255",
+               "[fd00::1]", "[fc00::5]", "[fec0::1]", "[ff02::1]", "[::ffff:10.0.0.5]", "[64:ff9b::a00:5]",
+               "[2002:a00:5::1]"]
+
+    def test_private_addresses_are_refused_in_every_mode(self):
+        for mode in ("limited", "full"):
+            self.write(rules(mode))
+            for host in self.PRIVATE:
+                with self.subTest(mode=mode, host=host):
+                    response = self.connect(host)
+                    self.assertEqual(response.status_code, 403)
+                    self.assertIn(host, response.body)
+                    self.assertIn("private", self.server(host).error)
+        self.assertEqual(self.lookups, [])
+
+    def test_a_name_that_resolves_to_a_private_address_is_refused(self):
+        # A name under an allowed wildcard, and any name with full.
+        for mode, host in (("limited", "bucket.example.com"), ("full", "bucket.example.com"), ("full", "example.org")):
+            self.write(rules(mode))
+            for ip in ("10.0.0.5", "100.64.0.9", "fd00::1", "192.168.50.1"):
+                self.answers[host] = [[ip]]
+                with self.subTest(mode=mode, host=host, ip=ip):
+                    self.assertIsNone(self.connect(host))
+                    self.assertIn("private", self.through(host))
+
+    def test_a_private_address_the_list_names_is_reached(self):
+        self.write(rules("limited", allow=ALLOW + ["10.9.9.9:5432", "[fd00::7]"]))
+        self.assertEqual(self.through("10.1.2.3", 22), ("10.1.2.3", 22))
+        self.assertEqual(self.through("10.9.9.9", 5432), ("10.9.9.9", 5432))
+        self.assertEqual(self.through("[fd00::7]", 443), ("fd00::7", 443))
+        # Only at the port it names.
+        self.assertEqual(self.through("10.9.9.9", 22), 403)
+        # A name allowed by the list, at an address the list names.
+        self.answers["db.example.com"] = [["10.9.9.9"]]
+        self.assertEqual(self.through("db.example.com", 5432), ("10.9.9.9", 5432))
+        self.assertIn("private", self.through("db.example.com", 22))
+        # Never with full, whose list is empty.
+        self.write(rules("full", allow=[]))
+        self.assertIn("private", self.through("db.example.com", 5432))
+
+    def test_local_use_nat64_is_private_whatever_its_low_bits(self):
+        # 64:ff9b:1::/48 is for a network's own NAT64 (RFC 8215), with the
+        # IPv4 address anywhere RFC 6052 allows: this one holds 10.0.0.5
+        # after a /48 prefix, and its last 32 bits read as 8.8.8.8.
+        for mode in ("limited", "full"):
+            self.write(rules(mode))
+            for host in ("[64:ff9b:1:a00:0:500:808:808]", "[64:ff9b:1::808:808]"):
+                with self.subTest(mode=mode, host=host):
+                    self.assertEqual(self.connect(host).status_code, 403)
+                    self.assertIn("private", self.server(host).error)
+            self.answers["bucket.example.com"] = [["64:ff9b:1:a00:0:500:808:808"]]
+            with self.subTest(mode=mode, host="bucket.example.com"):
+                self.assertIn("private", self.through("bucket.example.com"))
+
+    def test_a_local_use_nat64_address_the_list_names_is_reached(self):
+        self.write(rules("limited", allow=ALLOW + ["[64:ff9b:1:a00:0:500:808:808]:5432"]))
+        self.assertEqual(self.through("[64:ff9b:1:a00:0:500:808:808]", 5432), ("64:ff9b:1:a00:0:500:808:808", 5432))
+
+    def test_public_addresses_still_pass(self):
+        self.write(rules("full"))
+        # The well-known NAT64 prefix holds the IPv4 address in its last 32
+        # bits: 8.8.8.8 here.
+        for host in (PUBLIC, "8.8.8.8", "[2001:db8::1]", "100.128.0.1", "172.32.0.1", "11.0.0.1", "[64:ff9b::808:808]"):
+            with self.subTest(host=host):
+                self.assertEqual(self.through(host), (host.strip("[]"), 443))
+
+
 class FakeResponse:
     def __init__(self, status_code, body):
         self.status_code = status_code

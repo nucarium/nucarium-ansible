@@ -1,0 +1,45 @@
+---
+# The TPM bindings the disk key already has, checked before the role binds a
+# new one (main.yml binds only a disk with none). Reads tpm_luks and
+# tpm_bindings, which main.yml finds.
+
+# A box bound before, to other PCRs than tpm_pcr_ids, keeps its binding
+# until it is replaced by hand: the run stops and says how.
+- name: Stop if the disk is bound to other PCRs than tpm_pcr_ids
+  ansible.builtin.assert:
+    that:
+      - tpm_bound_pcrs | length == 0 or tpm_bound_pcrs | unique == [tpm_pcr_ids]
+    fail_msg: >-
+      The disk key is bound to the TPM with PCRs {{ tpm_bound_pcrs | unique | join(' and ') }},
+      and tpm_pcr_ids is "{{ tpm_pcr_ids }}". To bind it to the new ones, on
+      the box: sudo clevis luks list -d /dev/{{ tpm_luks.stdout }} for the
+      slot, sudo clevis luks unbind -d /dev/{{ tpm_luks.stdout }} -s SLOT,
+      then run the playbook again and watch the console as it reboots.
+    quiet: true
+  vars:
+    tpm_bound_pcrs: "{{ tpm_bindings.stdout | regex_findall('\"pcr_ids\":\"([0-9,]+)\"') }}"
+
+# A binding made before Secure Boot, its keys or the firmware changed no
+# longer unseals, and the box would stop at the passphrase prompt on its next
+# boot. clevis luks pass prints the key, so it goes nowhere.
+- name: Try each TPM binding
+  ansible.builtin.shell: clevis luks pass -d /dev/{{ tpm_luks.stdout }} -s {{ item }} > /dev/null
+  loop: "{{ tpm_bindings.stdout | regex_findall('(?m)^([0-9]+): tpm2 ') }}"
+  register: tpm_unseal
+  check_mode: false
+  changed_when: false
+  failed_when: false
+
+- name: Stop if a TPM binding no longer unseals
+  ansible.builtin.assert:
+    that:
+      - tpm_stale_slots | length == 0
+    fail_msg: >-
+      The TPM no longer unseals the disk key bound in slot {{ tpm_stale_slots | join(', ') }},
+      so the box would stop at the passphrase prompt on its next boot.
+      Secure Boot, its keys or the firmware changed after the key was bound.
+      On the box: {{ tpm_stale_slots | map('regex_replace', '^', 'sudo clevis luks unbind -d /dev/' ~ tpm_luks.stdout ~ ' -s ') | join(', ') }},
+      then run the playbook again and watch the console as it reboots.
+    quiet: true
+  vars:
+    tpm_stale_slots: "{{ tpm_unseal.results | default([]) | rejectattr('rc', 'eq', 0) | map(attribute='item') | list }}"
