@@ -10,9 +10,11 @@
 #       Prints yes if GitHub holds an attestation for that digest, no if not.
 #
 #   check-upstream-release.sh attested <owner/repo> <workflow> <tag> <required> <file>...
-#       Verifies each file's build attestation: made by <workflow> in that
-#       repository (.github/workflows/<name>.yml), from <tag>, on a
-#       GitHub-hosted runner. A file with no attestation is refused when
+#       Checks the tag is on main as on-main does, then verifies each file's
+#       build attestation: made by exactly <workflow> in that repository
+#       (.github/workflows/<name>.yml) run for <tag>, from the commit the tag
+#       names now, on a GitHub-hosted runner. A file built while the tag named
+#       another commit is refused. A file with no attestation is refused when
 #       <required> is yes, and let through with a notice when it is no.
 set -eu
 
@@ -42,6 +44,18 @@ commit_of() {
   done
 }
 
+# Prints the commit $tag names, after checking it is on main.
+commit_on_main() {
+  tagged=$(commit_of "tags/$tag") || exit 1
+  main=$(commit_of heads/main) || exit 1
+  status=$(gh api "repos/$repo/compare/$tagged...$main" --jq .status) ||
+    fail "Could not compare $tag with main in $repo."
+  case $status in
+    ahead | identical) printf '%s\n' "$tagged" ;;
+    *) fail "$repo $tag is $tagged, which is not on main ($status). Only a release made from main is pinned." ;;
+  esac
+}
+
 # Prints yes or no; fails on any answer other than found or not found.
 has_attestation() {
   if out=$(gh api "repos/$repo/attestations/sha256:$1" --jq '.attestations | length' 2>&1); then
@@ -64,13 +78,8 @@ esac
 case $command in
   on-main)
     tag=${3:?tag}
-    tagged=$(commit_of "tags/$tag")
-    main=$(commit_of heads/main)
-    status=$(gh api "repos/$repo/compare/$tagged...$main" --jq .status)
-    case $status in
-      ahead | identical) echo "$repo $tag is $tagged, on main." ;;
-      *) fail "$repo $tag is $tagged, which is not on main ($status). Only a release made from main is pinned." ;;
-    esac
+    tagged=$(commit_on_main) || exit 1
+    echo "$repo $tag is $tagged, on main."
     ;;
   has-attestation)
     has_attestation "${3:?sha256}"
@@ -79,17 +88,19 @@ case $command in
     workflow=${3:?workflow} tag=${4:?tag} required=${5:?required}
     shift 5
     [ $# -gt 0 ] || fail "No files to check."
+    tagged=$(commit_on_main) || exit 1
     for file in "$@"; do
       name=$(basename -- "$file")
       digest=$(sha256 "$file")
       found=$(has_attestation "$digest")
       if [ "$found" = yes ]; then
         gh attestation verify "$file" --repo "$repo" \
-          --signer-workflow "$repo/$workflow" \
+          --cert-identity "https://github.com/$repo/$workflow@refs/tags/$tag" \
           --source-ref "refs/tags/$tag" \
+          --source-digest "$tagged" \
           --deny-self-hosted-runners >/dev/null ||
-          fail "$name has an attestation that does not show it was built by $workflow from $tag in $repo."
-        echo "$name was built by $workflow from $tag in $repo."
+          fail "$name has an attestation that does not show it was built by $workflow from $tag ($tagged) in $repo."
+        echo "$name was built by $workflow from $tag ($tagged) in $repo."
       elif [ "$required" = yes ]; then
         fail "$name has no attestation, and the release pinned now has one."
       else

@@ -12,15 +12,19 @@ failures=0
 
 mkdir "$work/bin" "$work/gh"
 # The stand-in answers each API path from a file named after it, with / as _.
-# A file ending in .error is an HTTP error. `attestation verify` passes when
-# the file verify-ok exists, and records its arguments.
+# A file ending in .error is an HTTP error. `attestation verify` records its
+# arguments, and passes when the file built-from exists and is asked for the
+# commit it holds: the commit the attestation says the archive was built from.
 cat >"$work/bin/gh" <<'STUB'
 #!/bin/sh
 state=$FAKE_GH
 if [ "$1" = attestation ]; then
   echo "$*" >>"$state/verify-calls"
-  [ -e "$state/verify-ok" ]
-  exit
+  [ -e "$state/built-from" ] || exit 1
+  case " $* " in
+    *" --source-digest $(cat "$state/built-from") "*) exit 0 ;;
+    *) exit 1 ;;
+  esac
 fi
 [ "$1" = api ] || exit 9
 key=$(printf '%s' "$2" | tr '/:' '__')
@@ -87,27 +91,38 @@ expect fail "a tag that does not exist" on-main "$repo" v1.2.3
 printf 'archive' >"$work/archive.tar.gz"
 digest=$(if command -v sha256sum >/dev/null 2>&1; then sha256sum "$work/archive.tar.gz"; else shasum -a 256 "$work/archive.tar.gz"; fi | cut -d' ' -f1)
 attest() { expect "$1" "$2" attested "$repo" .github/workflows/binaries.yml v1.2.3 "$3" "$work/archive.tar.gz"; }
+attestation_key="repos_owner_upstream_attestations_sha256_$digest"
 
-reset
+on_main ahead
 attest pass "no attestation, none required" no
 attest fail "no attestation, one required" yes
 
-reset
+on_main ahead
 answer "repos/$repo/attestations/sha256:$digest" 1
-touch "$work/gh/verify-ok"
+echo "$tagged" >"$work/gh/built-from"
 attest pass "an attestation that verifies" yes
-if grep -q -- "--signer-workflow $repo/.github/workflows/binaries.yml --source-ref refs/tags/v1.2.3 --deny-self-hosted-runners" "$work/gh/verify-calls"; then
-  echo "ok   verifies the workflow, the tag and the runner"
+if grep -q -- "--cert-identity https://github.com/$repo/.github/workflows/binaries.yml@refs/tags/v1.2.3 --source-ref refs/tags/v1.2.3 --source-digest $tagged --deny-self-hosted-runners" "$work/gh/verify-calls"; then
+  echo "ok   verifies the exact workflow, the tag, the tagged commit and the runner"
 else
   echo "FAIL verify was called with: $(cat "$work/gh/verify-calls")"
   failures=$((failures + 1))
 fi
 
-rm "$work/gh/verify-ok"
+rm "$work/gh/built-from"
 attest fail "an attestation that does not verify" no
 
-reset
-printf 'gh: Server Error (HTTP 500)\n' >"$work/gh/repos_owner_upstream_attestations_sha256_$digest.error"
+# Built and attested while the tag named another commit, then the tag moved
+# onto main.
+echo 4444444444444444444444444444444444444444 >"$work/gh/built-from"
+attest fail "an archive built before the tag moved onto main" yes
+
+on_main diverged
+answer "repos/$repo/attestations/sha256:$digest" 1
+echo "$tagged" >"$work/gh/built-from"
+attest fail "an attested archive from a tag that is not on main" yes
+
+on_main ahead
+printf 'gh: Server Error (HTTP 500)\n' >"$work/gh/$attestation_key.error"
 attest fail "an error asking for attestations is not taken as none" no
 
 reset
