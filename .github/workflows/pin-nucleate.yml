@@ -140,10 +140,12 @@ jobs:
       # nucleate's Binaries workflow attests each archive it builds. Once the
       # archive pinned now has an attestation, one is required of every later
       # release, so hand-uploaded archives are refused.
+      # The workflow's own token reads the public attestations: the Robot App
+      # has no attestations permission.
       - name: Check the archives were built by nucleate's Binaries workflow
         if: steps.now.outputs.move == 'true'
         env:
-          GH_TOKEN: ${{ steps.cli-token.outputs.token }}
+          GH_TOKEN: ${{ github.token }}
           PINNED: ${{ steps.now.outputs.pinned }}
         run: |
           script=.github/scripts/check-upstream-release.sh
