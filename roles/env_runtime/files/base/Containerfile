@@ -18,20 +18,34 @@
 # image, and each download below names the architecture dpkg reports.
 FROM docker.io/library/ubuntu:24.04@sha256:562111b88caa79c71391c0c4d3c2114a7d5c35915c20561fd893cb1e07929e6b
 
-# Ubuntu's packages, and the GitHub CLI from its own package source. A
-# package's install never starts its service (policy-rc.d), so PostgreSQL and
-# Redis are installed and stopped, as in a cloud session; a container has no
-# init to start them later either. The package lists are kept, so a setup
-# script can install more without updating first.
+# Ubuntu's packages, and the GitHub CLI from its own package source, whose
+# signing key is used only if every key in it is one the GitHub CLI's install
+# guide lists (github.com/cli/cli, docs/install_linux.md; the box's
+# toolchain role pins the same). A package's install never starts its
+# service (policy-rc.d), so PostgreSQL and Redis are installed and stopped,
+# as in a cloud session; a container has no init to start them later either.
+# The package lists are kept, so a setup script can install more without
+# updating first.
 RUN set -eux; \
     printf '#!/bin/sh\n# Packages never start services in this image.\nexit 101\n' > /usr/sbin/policy-rc.d; \
     chmod 0755 /usr/sbin/policy-rc.d; \
     export DEBIAN_FRONTEND=noninteractive; \
     apt-get update; \
-    apt-get install -y ca-certificates curl; \
+    apt-get install -y ca-certificates curl gnupg; \
     install -d -m 0755 /etc/apt/keyrings; \
     curl -fsSL -o /etc/apt/keyrings/githubcli-archive-keyring.gpg \
       https://cli.github.com/packages/githubcli-archive-keyring.gpg; \
+    home=$(mktemp -d); \
+    keys=$(gpg --homedir "$home" --batch --quiet --show-keys --with-colons /etc/apt/keyrings/githubcli-archive-keyring.gpg \
+      | awk -F: '$1 == "pub" { want = 1; next } $1 == "fpr" && want { print $10; want = 0 }'); \
+    rm -rf "$home"; \
+    test -n "$keys"; \
+    for key in $keys; do \
+      case "$key" in \
+        2C6106201985B60E6C7AC87323F3D4EA75716059|7F38BBB59D064DBCB3D84D725612B36462313325) ;; \
+        *) echo "The GitHub CLI keyring holds $key, which is not a key it lists" >&2; exit 1 ;; \
+      esac; \
+    done; \
     printf '%s\n' 'Types: deb' 'URIs: https://cli.github.com/packages' 'Suites: stable' \
       'Components: main' "Architectures: $(dpkg --print-architecture)" \
       'Signed-By: /etc/apt/keyrings/githubcli-archive-keyring.gpg' \
@@ -45,31 +59,57 @@ RUN set -eux; \
       clang cmake ninja-build pkg-config libssl-dev \
       sqlite3 vim nano postgresql redis-server gh
 
-# The Python tools, for everyone, where the box has them. Only this install
-# uses /opt/pipx: a session's own `pipx install` goes to /root/.local/bin.
+# The Python tools, for everyone, where the box has them, at the releases the
+# box has (cloud_parity_pipx_tools in roles/cloud_parity/vars/main.yml). Only
+# this install uses /opt/pipx: a session's own `pipx install` goes to
+# /root/.local/bin. Then yq at the box's pinned release, checked against the
+# SHA-256 in its release's checksums file (cloud_parity_yq_sha256).
 RUN set -eux; \
-    for tool in uv poetry ruff black mypy pytest conan; do \
+    for tool in uv==0.13.8 poetry==2.5.1 ruff==0.17.5 black==26.10.1 mypy==2.4.1 pytest==9.2.0 conan==2.34.0; do \
       PIPX_HOME=/opt/pipx PIPX_BIN_DIR=/usr/local/bin PIPX_MAN_DIR=/usr/local/share/man \
         pipx install "$tool"; \
     done; \
-    curl -fsSL -o /usr/local/bin/yq \
-      "https://github.com/mikefarah/yq/releases/latest/download/yq_linux_$(dpkg --print-architecture)"; \
-    chmod 0755 /usr/local/bin/yq
+    arch=$(dpkg --print-architecture); \
+    case "$arch" in \
+      amd64) sum=129534601871538efe0ba4c5e62a34fb1d5f469bcb975c4fddeb467d82974973 ;; \
+      arm64) sum=89f69310b61b68d1245065a1241d1fc843f7a36cd6103ffd77ad987613bd1b67 ;; \
+      *) echo "No pinned SHA-256 for yq on $arch" >&2; exit 1 ;; \
+    esac; \
+    curl -fsSL -o /tmp/yq "https://github.com/mikefarah/yq/releases/download/v4.54.3/yq_linux_$arch"; \
+    echo "$sum  /tmp/yq" | sha256sum -c -; \
+    install -m 0755 /tmp/yq /usr/local/bin/yq; \
+    rm /tmp/yq
 
-# Rust for root, with rustup's default profile.
+# Rust for root, with rustup's default profile, from rustup-init at the box's
+# pinned release, checked against its pinned SHA-256 (cloud_parity_rustup_sha256).
 RUN set -eux; \
-    curl -fsSL --proto '=https' -o /tmp/rustup-init.sh https://sh.rustup.rs; \
+    target="$(uname -m)-unknown-linux-gnu"; \
+    case "$target" in \
+      x86_64-unknown-linux-gnu) sum=b1c8cb14e30889e7e2999e6b69e62d9e9b9ffc0f4df8180564d306d9680e6c55 ;; \
+      aarch64-unknown-linux-gnu) sum=9f608c142e0e38a78957d0661ba1dfaf0b6fb37184cfaa4b9a0aa57af6184282 ;; \
+      *) echo "No pinned SHA-256 for rustup-init on $target" >&2; exit 1 ;; \
+    esac; \
+    curl -fsSL --proto '=https' -o /tmp/rustup-init "https://static.rust-lang.org/rustup/archive/1.29.3/$target/rustup-init"; \
+    echo "$sum  /tmp/rustup-init" | sha256sum -c -; \
+    chmod 0700 /tmp/rustup-init; \
     CARGO_HOME=/root/.cargo RUSTUP_HOME=/root/.rustup \
-      sh /tmp/rustup-init.sh -y --profile default --no-modify-path; \
-    rm /tmp/rustup-init.sh
+      /tmp/rustup-init -y --profile default --no-modify-path; \
+    rm /tmp/rustup-init
 
-# Go, checked against the sum Google publishes beside it.
+# Go, checked against its pinned SHA-256, the same as the box's
+# (toolchain_go_sha256 in roles/toolchain/defaults/main.yml): a go_version
+# with no sum here stops the build.
 ARG GO_VERSION
 RUN set -eux; \
     test -n "$GO_VERSION"; \
-    file="go$GO_VERSION.linux-$(dpkg --print-architecture).tar.gz"; \
+    arch=$(dpkg --print-architecture); \
+    case "$GO_VERSION-$arch" in \
+      1.27.1-amd64) sum=63d339f0da5ab53635a56f2490a7984dfe12dfcff22ad749f63edaf590168445 ;; \
+      1.27.1-arm64) sum=3450b45a3f9ee8568792736a5c5e70a1f2e9b36c35a8f74958c03e51d7d92bec ;; \
+      *) echo "No pinned SHA-256 for Go $GO_VERSION on $arch: add it here and to toolchain_go_sha256" >&2; exit 1 ;; \
+    esac; \
+    file="go$GO_VERSION.linux-$arch.tar.gz"; \
     curl -fsSL -o "/tmp/$file" "https://dl.google.com/go/$file"; \
-    sum=$(curl -fsSL "https://dl.google.com/go/$file.sha256"); \
     echo "$sum  /tmp/$file" | sha256sum -c -; \
     rm -rf /usr/local/go; \
     tar -C /usr/local -xzf "/tmp/$file"; \
@@ -119,16 +159,24 @@ RUN set -eux; \
     rm "/tmp/$file"
 
 # Chrome for Testing at /usr/bin/google-chrome, which CHROME_PATH and
-# PUPPETEER_EXECUTABLE_PATH name. Its system libraries come with Playwright's
-# Chromium below.
+# PUPPETEER_EXECUTABLE_PATH name, checked against its pinned SHA-256, the
+# same as the box's (cloud_parity_chrome_sha256 in
+# roles/cloud_parity/defaults/main.yml). Its system libraries come with
+# Playwright's Chromium below.
 ARG CHROME_FOR_TESTING_VERSION
 RUN set -eux; \
     test -n "$CHROME_FOR_TESTING_VERSION"; \
     case $(dpkg --print-architecture) in amd64) platform=linux64 ;; *) platform=linux-$(dpkg --print-architecture) ;; esac; \
+    case "$CHROME_FOR_TESTING_VERSION-$platform" in \
+      153.0.8010.12-linux64) sum=8aac35011c18f6e2d10696154af89a5728ac2ddd6dc6fad24ffdf243c3fcfd5a ;; \
+      153.0.8010.12-linux-arm64) sum=7d8a4b4ff289efe44a06501a519df142c4c18fff7aaf1c1401a3fbb12b3bd069 ;; \
+      *) echo "No pinned SHA-256 for Chrome for Testing $CHROME_FOR_TESTING_VERSION on $platform: add it here and to cloud_parity_chrome_sha256" >&2; exit 1 ;; \
+    esac; \
     dir="/opt/chrome-for-testing-$CHROME_FOR_TESTING_VERSION"; \
     mkdir -p "$dir"; \
     curl -fsSL -o "/tmp/chrome-$platform.zip" \
       "https://storage.googleapis.com/chrome-for-testing-public/$CHROME_FOR_TESTING_VERSION/$platform/chrome-$platform.zip"; \
+    echo "$sum  /tmp/chrome-$platform.zip" | sha256sum -c -; \
     unzip -q "/tmp/chrome-$platform.zip" -d "$dir"; \
     ln -sf "$dir/chrome-$platform/chrome" /usr/bin/google-chrome; \
     rm "/tmp/chrome-$platform.zip"

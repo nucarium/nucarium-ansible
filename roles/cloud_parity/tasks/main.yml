@@ -24,22 +24,35 @@
     content: ""
     mode: "0644"
 
-- name: Install the Python tools for everyone
-  ansible.builtin.command: pipx install {{ item }}
+- name: Python tools for everyone, each at its pinned release
   environment:
     PIPX_HOME: /opt/pipx
     PIPX_BIN_DIR: /usr/local/bin
     PIPX_MAN_DIR: /usr/local/share/man
-  args:
-    creates: /usr/local/bin/{{ item }}
-  loop: "{{ cloud_parity_pipx_tools }}"
+  block:
+    - name: List the Python tools installed
+      ansible.builtin.command: pipx list --json
+      register: cloud_parity_pipx_list
+      check_mode: false
+      changed_when: false
+      failed_when: false
+
+    - name: Install each Python tool at its pinned release
+      ansible.builtin.command: pipx install --force {{ (item.key ~ '==' ~ item.value) | quote }}
+      changed_when: true
+      when: cloud_parity_pipx_installed[item.key].metadata.main_package.package_version | default('') != item.value
+      vars:
+        cloud_parity_pipx_installed: "{{ ((cloud_parity_pipx_list.stdout | default('', true) or '{}') | from_json).venvs | default({}) }}"
+      loop: "{{ cloud_parity_pipx_tools | dict2items }}"
+      loop_control:
+        label: "{{ item.key }}=={{ item.value }}"
 
 - name: Install yq
   ansible.builtin.get_url:
-    url: https://github.com/mikefarah/yq/releases/latest/download/yq_linux_{{ nucarium_arch.deb }}
+    url: https://github.com/mikefarah/yq/releases/download/v{{ cloud_parity_yq_version }}/yq_linux_{{ nucarium_arch.deb }}
     dest: /usr/local/bin/yq
+    checksum: sha256:{{ cloud_parity_yq_sha256[nucarium_arch.deb] }}
     mode: "0755"
-    force: false
 
 # Node beside the agent user's own: /opt/node22 and /opt/node24, each the
 # newest release of its line, checked against nodejs.org's published sums.
@@ -102,15 +115,48 @@
         dest: /usr/local/bin/gradle
         state: link
 
+# rustup-init at a pinned release, checked against its pinned SHA-256, in
+# place of the script at sh.rustup.rs, which downloads the newest one.
 - name: Install Rust for the agent user
-  ansible.builtin.shell: |
-    set -o pipefail
-    curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile default --no-modify-path
-  args:
-    executable: /bin/bash
-    creates: "{{ agent_home }}/.cargo/bin/cargo"
   become: true
   become_user: "{{ agent_user }}"
+  vars:
+    # Not in a folder sandboxed commands may write, such as ~/.cache: it runs
+    # outside the sandbox.
+    cloud_parity_rustup_init: "{{ agent_home }}/.local/share/nucarium/rustup-init-{{ cloud_parity_rustup_version }}"
+    cloud_parity_rustup_target: "{{ nucarium_machine }}-unknown-linux-gnu"
+  block:
+    - name: Check for Rust
+      ansible.builtin.stat:
+        path: "{{ agent_home }}/.cargo/bin/cargo"
+      register: cloud_parity_cargo
+
+    - name: Download rustup-init and run it
+      when: not cloud_parity_cargo.stat.exists
+      block:
+        - name: Create the folder for rustup-init
+          ansible.builtin.file:
+            path: "{{ agent_home }}/.local/share/nucarium"
+            state: directory
+            mode: "0755"
+
+        - name: Download rustup-init
+          ansible.builtin.get_url:
+            url: https://static.rust-lang.org/rustup/archive/{{ cloud_parity_rustup_version }}/{{ cloud_parity_rustup_target }}/rustup-init
+            dest: "{{ cloud_parity_rustup_init }}"
+            checksum: sha256:{{ cloud_parity_rustup_sha256[cloud_parity_rustup_target] }}
+            mode: "0700"
+
+        - name: Install Rust with rustup's default profile
+          ansible.builtin.command: "{{ cloud_parity_rustup_init }} -y --profile default --no-modify-path"
+          args:
+            creates: "{{ agent_home }}/.cargo/bin/cargo"
+
+      always:
+        - name: Remove the rustup-init download
+          ansible.builtin.file:
+            path: "{{ cloud_parity_rustup_init }}"
+            state: absent
 
 # Chrome for Testing at /usr/bin/google-chrome, which CHROME_PATH and
 # PUPPETEER_EXECUTABLE_PATH name, as in a cloud session.
@@ -124,12 +170,45 @@
         state: directory
         mode: "0755"
 
-    - name: Unpack Chrome for Testing
-      ansible.builtin.unarchive:
-        src: https://storage.googleapis.com/chrome-for-testing-public/{{ chrome_for_testing_version }}/{{ nucarium_arch.chrome }}/chrome-{{ nucarium_arch.chrome }}.zip
-        dest: "{{ cloud_parity_chrome_dir }}"
-        remote_src: true
-        creates: "{{ cloud_parity_chrome_dir }}/chrome-{{ nucarium_arch.chrome }}/chrome"
+    - name: Stop if chrome_for_testing_version has no pinned checksum
+      ansible.builtin.assert:
+        that:
+          - cloud_parity_chrome_sha256[chrome_for_testing_version][nucarium_arch.chrome] is defined
+        fail_msg: >-
+          chrome_for_testing_version is {{ chrome_for_testing_version }},
+          and cloud_parity_chrome_sha256 in roles/cloud_parity/defaults/main.yml
+          has no SHA-256 of its {{ nucarium_arch.chrome }} archive. Add it, and
+          the same to the Chrome step of roles/env_runtime/files/base/Containerfile.
+        quiet: true
+
+    - name: Check for this Chrome for Testing
+      ansible.builtin.stat:
+        path: "{{ cloud_parity_chrome_dir }}/chrome-{{ nucarium_arch.chrome }}/chrome"
+      register: cloud_parity_chrome
+
+    - name: Download Chrome for Testing and unpack it
+      when: not cloud_parity_chrome.stat.exists
+      vars:
+        cloud_parity_chrome_zip: "{{ cloud_parity_chrome_dir }}.zip"
+      block:
+        - name: Download Chrome for Testing
+          ansible.builtin.get_url:
+            url: https://storage.googleapis.com/chrome-for-testing-public/{{ chrome_for_testing_version }}/{{ nucarium_arch.chrome }}/chrome-{{ nucarium_arch.chrome }}.zip
+            dest: "{{ cloud_parity_chrome_zip }}"
+            checksum: sha256:{{ cloud_parity_chrome_sha256[chrome_for_testing_version][nucarium_arch.chrome] }}
+            mode: "0644"
+
+        - name: Unpack Chrome for Testing
+          ansible.builtin.unarchive:
+            src: "{{ cloud_parity_chrome_zip }}"
+            dest: "{{ cloud_parity_chrome_dir }}"
+            remote_src: true
+
+      always:
+        - name: Remove the Chrome for Testing download
+          ansible.builtin.file:
+            path: "{{ cloud_parity_chrome_zip }}"
+            state: absent
 
     - name: Put it at /usr/bin/google-chrome
       ansible.builtin.file:

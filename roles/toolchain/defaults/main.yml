@@ -1,0 +1,12 @@
+---
+# The SHA-256 of each Go release's Linux archive, by release and by the
+# architecture's name in the archive's (amd64, arm64). go_version must be
+# one of these: the playbook stops on one that is not. From go.dev's list of
+# releases (https://go.dev/dl/?mode=json&include=all), the same as the
+# .sha256 file Google publishes beside each archive on dl.google.com, read
+# 2026-11-29. The base image's Containerfile pins the same sums; the tests
+# check the two agree.
+toolchain_go_sha256:
+  "1.27.1":
+    amd64: 63d339f0da5ab53635a56f2490a7984dfe12dfcff22ad749f63edaf590168445
+    arm64: 3450b45a3f9ee8568792736a5c5e70a1f2e9b36c35a8f74958c03e51d7d92bec

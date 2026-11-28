@@ -1,11 +1,46 @@
 ---
+# Tailscale from its own package source, signed with the key pinned in
+# vars/main.yml, as Ubuntu's own packages are. The install script an earlier
+# copy ran wrote the source below as a one-line file with a key that nothing
+# checked; both are removed, as apt warns about a source it finds twice.
+- name: Remove the Tailscale package source the install script wrote
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - /etc/apt/sources.list.d/tailscale.list
+    - /usr/share/keyrings/tailscale-archive-keyring.gpg
+
+- name: Create the keyring folder
+  ansible.builtin.file:
+    path: /etc/apt/keyrings
+    state: directory
+    mode: "0755"
+
+- name: Add the Tailscale signing key
+  ansible.builtin.include_tasks: ../../base/tasks/apt-keyring.yml
+  vars:
+    base_keyring_name: Tailscale
+    base_keyring_url: https://pkgs.tailscale.com/stable/ubuntu/{{ ansible_facts.distribution_release }}.noarmor.gpg
+    base_keyring_path: /etc/apt/keyrings/tailscale-archive-keyring.gpg
+    base_keyring_fingerprints: "{{ network_tailscale_key_fingerprints }}"
+
+- name: Add the Tailscale package source
+  ansible.builtin.deb822_repository:
+    name: tailscale
+    types: deb
+    uris: https://pkgs.tailscale.com/stable/ubuntu
+    suites: "{{ ansible_facts.distribution_release }}"
+    components: main
+    architectures: "{{ nucarium_arch.deb }}"
+    signed_by: /etc/apt/keyrings/tailscale-archive-keyring.gpg
+  register: network_tailscale_source
+
 - name: Install Tailscale
-  ansible.builtin.shell: |
-    set -o pipefail
-    curl -fsSL https://tailscale.com/install.sh | sh
-  args:
-    executable: /bin/bash
-    creates: /usr/bin/tailscale
+  ansible.builtin.apt:
+    name: tailscale
+    state: present
+    update_cache: "{{ network_tailscale_source is changed }}"
 
 - name: Check Tailscale state
   ansible.builtin.command: tailscale status --json
