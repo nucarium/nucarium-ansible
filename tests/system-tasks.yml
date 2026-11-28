@@ -1,7 +1,7 @@
 ---
 # Runs a few of the system roles' task files on your workstation, with
 # stand-ins on PATH for the programs they run on a box (tailscale, pro,
-# mokutil), so tests/test_system_tasks.py can check what those programs
+# mokutil, clevis), so tests/test_system_tasks.py can check what those programs
 # were given and what the tasks wrote. Each part has a tag; the test gives
 # its values with -e. Nothing connects to a box.
 #
@@ -20,6 +20,7 @@
     # What the tasks before each part found on the box.
     network_ts: {rc: 1, stdout: ""}
     base_pro_status: {rc: 0, stdout: '{"attached": false}'}
+    tpm_luks: {stdout: nvme0n1p3}
   tasks:
     - name: Join the tailnet
       ansible.builtin.import_tasks: ../roles/network/tasks/join.yml
@@ -36,3 +37,7 @@
     - name: Check what the TPM binding rests on
       ansible.builtin.import_tasks: ../roles/tpm/tasks/checks.yml
       tags: tpm
+
+    - name: Check the TPM bindings the disk already has
+      ansible.builtin.import_tasks: ../roles/tpm/tasks/bindings.yml
+      tags: tpm_bindings

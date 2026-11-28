@@ -41,21 +41,8 @@
   check_mode: false
   changed_when: false
 
-# A box bound before, to other PCRs than tpm_pcr_ids, keeps its binding
-# until it is replaced by hand: the run stops and says how.
-- name: Stop if the disk is bound to other PCRs than tpm_pcr_ids
-  ansible.builtin.assert:
-    that:
-      - tpm_bound_pcrs | length == 0 or tpm_bound_pcrs | unique == [tpm_pcr_ids]
-    fail_msg: >-
-      The disk key is bound to the TPM with PCRs {{ tpm_bound_pcrs | unique | join(' and ') }},
-      and tpm_pcr_ids is "{{ tpm_pcr_ids }}". To bind it to the new ones, on
-      the box: sudo clevis luks list -d /dev/{{ tpm_luks.stdout }} for the
-      slot, sudo clevis luks unbind -d /dev/{{ tpm_luks.stdout }} -s SLOT,
-      then run the playbook again and watch the console as it reboots.
-    quiet: true
-  vars:
-    tpm_bound_pcrs: "{{ tpm_bindings.stdout | regex_findall('\"pcr_ids\":\"([0-9,]+)\"') }}"
+- name: Check the TPM bindings the disk already has
+  ansible.builtin.import_tasks: bindings.yml
 
 - name: Bind the disk key to the TPM
   ansible.builtin.command: >-

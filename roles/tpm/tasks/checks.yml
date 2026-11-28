@@ -2,7 +2,8 @@
 # What the TPM binding rests on, checked before anything binds: Secure Boot
 # on, the boot-menu password given, and PCRs Clevis can take. A box that is
 # to have no boot-menu password sets grub_password_required: false in
-# group_vars/all.yml.
+# group_vars/all.yml, and one without Secure Boot (a virtual machine, say)
+# secure_boot_required: false.
 - name: Check the TPM settings
   ansible.builtin.assert:
     that:
@@ -10,10 +11,11 @@
       - tpm_pcr_ids is match('^[0-9]{1,2}(,[0-9]{1,2})*$')
       - tpm_pcr_ids.split(',') | map('int') | select('gt', 23) | list | length == 0
       - grub_password_required | default(true) is boolean
+      - secure_boot_required | default(true) is boolean
     fail_msg: >-
       tpm_pcr_ids is "{{ tpm_pcr_ids }}", and must be PCR numbers from 0
-      to 23, comma-separated, such as "7"; grub_password_required is true or
-      false.
+      to 23, comma-separated, such as "7"; grub_password_required and
+      secure_boot_required are true or false.
     quiet: true
 
 - name: Stop without a boot-menu password
@@ -26,32 +28,36 @@
       in group_vars/all.yml.
     quiet: true
 
-- name: Read the Secure Boot state
-  ansible.builtin.command: mokutil --sb-state
-  register: tpm_sb_state
-  check_mode: false
-  changed_when: false
-  failed_when: false
+- name: Secure Boot
+  when: secure_boot_required | default(true)
+  block:
+    - name: Read the Secure Boot state
+      ansible.builtin.command: mokutil --sb-state
+      register: tpm_sb_state
+      check_mode: false
+      changed_when: false
+      failed_when: false
 
-- name: Stop unless Secure Boot is on
-  ansible.builtin.assert:
-    that:
-      - "'SecureBoot enabled' in tpm_sb_state.stdout_lines | map('trim') | list"
-    fail_msg: >-
-      Secure Boot is not on ({{ (tpm_sb_state.stdout ~ ' ' ~ tpm_sb_state.stderr) | trim }}),
-      and the TPM unlock depends on it. Turn Secure Boot on in the firmware
-      settings and run the playbook again.
-    quiet: true
+    - name: Stop unless Secure Boot is on
+      ansible.builtin.assert:
+        that:
+          - "'SecureBoot enabled' in tpm_sb_state.stdout_lines | map('trim') | list"
+        fail_msg: >-
+          Secure Boot is not on ({{ (tpm_sb_state.stdout ~ ' ' ~ tpm_sb_state.stderr) | trim }}),
+          and the TPM unlock depends on it. Turn Secure Boot on in the firmware
+          settings and run the playbook again, or, on a box without it, set
+          secure_boot_required: false in group_vars/all.yml.
+        quiet: true
 
-# mokutil prints this second line when shim was told to boot unsigned
-# loaders and kernels (mokutil --disable-validation). PCR 7 would then seal
-# the key to a boot chain that checks nothing.
-- name: Stop when shim does not check signatures
-  ansible.builtin.assert:
-    that:
-      - "'SecureBoot validation is disabled in shim' not in tpm_sb_state.stdout_lines | map('trim') | list"
-    fail_msg: >-
-      mokutil says "SecureBoot validation is disabled in shim". Run
-      sudo mokutil --enable-validation, confirm it at the blue screen on the
-      next boot, and run the playbook again.
-    quiet: true
+    # mokutil prints this second line when shim was told to boot unsigned
+    # loaders and kernels (mokutil --disable-validation). PCR 7 would then seal
+    # the key to a boot chain that checks nothing.
+    - name: Stop when shim does not check signatures
+      ansible.builtin.assert:
+        that:
+          - "'SecureBoot validation is disabled in shim' not in tpm_sb_state.stdout_lines | map('trim') | list"
+        fail_msg: >-
+          mokutil says "SecureBoot validation is disabled in shim". Run
+          sudo mokutil --enable-validation, confirm it at the blue screen on the
+          next boot, and run the playbook again.
+        quiet: true

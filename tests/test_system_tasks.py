@@ -6,7 +6,10 @@ that record what they were given.
   standard input, never in the arguments, which any user on a box can read.
 - /etc/restic/env holds each value exactly, and sourcing it runs nothing.
 - The TPM role stops unless Secure Boot is on and a boot-menu password is
-  given (or the box says it has none), and takes only PCR lists Clevis can.
+  given (or the box says it has neither), and takes only PCR lists Clevis
+  can.
+- It stops when a TPM binding the disk already has no longer unseals, and
+  says which slot to unbind.
 """
 
 import json
@@ -158,6 +161,18 @@ class SystemTasks(unittest.TestCase):
         run = self.tpm(secrets={}, grub_password_required=False)
         self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
 
+    def test_tpm_goes_on_without_secure_boot_when_the_box_has_none(self):
+        self.mokutil("SecureBoot disabled")
+        run = self.tpm(secrets={"grub_password": "x"}, secure_boot_required=False)
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+
+    def test_tpm_takes_only_true_or_false_for_what_it_requires(self):
+        self.mokutil("SecureBoot enabled")
+        for setting in ("secure_boot_required", "grub_password_required"):
+            run = self.tpm(secrets={"grub_password": "x"}, **{setting: "no"})
+            self.assertNotEqual(run.returncode, 0, setting)
+            self.assertIn("are true or false", run.stdout)
+
     def test_tpm_takes_only_pcr_lists_clevis_can(self):
         self.mokutil("SecureBoot enabled")
         for pcrs in ("7,11", "0"):
@@ -167,6 +182,43 @@ class SystemTasks(unittest.TestCase):
             run = self.tpm(secrets={"grub_password": "x"}, tpm_pcr_ids=pcrs)
             self.assertNotEqual(run.returncode, 0, pcrs)
             self.assertIn("must be PCR numbers from 0", run.stdout)
+
+
+    # The bindings the disk already has. The stand-in clevis unseals every
+    # slot but those listed in stale, and prints the key when it does.
+
+    KEY = "disk-key-0123456789"
+
+    def clevis(self, stale=()):
+        cases = "".join("  *'-s %s') exit 1 ;;\n" % slot for slot in stale)
+        self.stub("clevis", "#!/bin/sh\ncase \"$*\" in\n%s  *) echo %s ;;\nesac\n" % (cases, self.KEY))
+
+    def bindings(self, listing):
+        return self.play("tpm_bindings", {"tpm_bindings": {"stdout": listing}})
+
+    TPM7 = "%s: tpm2 '{\"hash\":\"sha256\",\"key\":\"ecc\",\"pcr_bank\":\"sha256\",\"pcr_ids\":\"7\"}'"
+
+    def test_tpm_goes_on_when_each_binding_unseals(self):
+        self.clevis()
+        for listing in ("", self.TPM7 % 1, self.TPM7 % 1 + "\n" + self.TPM7 % 2):
+            run = self.bindings(listing)
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+            self.assertNotIn(self.KEY, run.stdout + run.stderr)
+
+    def test_tpm_stops_when_a_binding_no_longer_unseals(self):
+        self.clevis(stale=["2"])
+        run = self.bindings(self.TPM7 % 1 + "\n" + self.TPM7 % 2)
+        self.assertNotEqual(run.returncode, 0)
+        self.assertIn("no longer unseals the disk key bound in slot 2,", run.stdout)
+        self.assertIn("sudo clevis luks unbind -d /dev/nvme0n1p3 -s 2,", run.stdout)
+        self.assertNotIn("-s 1,", run.stdout)
+        self.assertNotIn(self.KEY, run.stdout + run.stderr)
+
+    def test_tpm_stops_when_bound_to_other_pcrs(self):
+        self.clevis()
+        run = self.bindings(self.TPM7.replace('"7"', '"7,8"') % 1)
+        self.assertNotEqual(run.returncode, 0)
+        self.assertIn("bound to the TPM with PCRs 7,8", run.stdout)
 
 
 if __name__ == "__main__":
