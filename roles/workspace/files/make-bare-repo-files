@@ -1,0 +1,109 @@
+#!/usr/bin/env python3
+"""Makes, in each bare repository of a nucleus, what sandboxed commands may
+not write, since the sandbox holds a path read-only only if it is there
+when a session starts: a missing one a command could make, as a link that a
+git run outside the sandbox would follow.
+
+  make-bare-repo-files <repos folder> <name>=<file|directory>...
+
+For each bare repository, <repos folder>/<name>.git or
+<repos folder>/<owner>/<name>.git, each name given is made when it is
+missing, as an empty file or a folder. One that is a link, of the other
+kind, or a file with a second name (a hard link) is replaced. A repository
+or owner folder that is a link is left alone. Each step works from the
+folder already opened, so a folder swapped for a link meanwhile is never
+followed. Prints the path of each one it made.
+"""
+
+import os
+import shutil
+import stat
+import sys
+
+KINDS = ("file", "directory")
+OPEN_DIR = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+
+
+def open_dir(name, dir_fd=None):
+    """A folder's descriptor, or None when it is missing, a link or not a
+    folder."""
+    try:
+        return os.open(name, OPEN_DIR, dir_fd=dir_fd)
+    except (FileNotFoundError, NotADirectoryError, OSError):
+        return None
+
+
+def in_place(st, kind):
+    if kind == "directory":
+        return stat.S_ISDIR(st.st_mode)
+    return stat.S_ISREG(st.st_mode) and st.st_nlink == 1
+
+
+def make(repo_fd, name, kind):
+    """Makes name in the repository; True when it did."""
+    try:
+        st = os.stat(name, dir_fd=repo_fd, follow_symlinks=False)
+    except FileNotFoundError:
+        st = None
+    if st is not None:
+        if in_place(st, kind):
+            return False
+        if stat.S_ISDIR(st.st_mode):
+            shutil.rmtree(name, dir_fd=repo_fd)
+        else:
+            os.unlink(name, dir_fd=repo_fd)
+    if kind == "directory":
+        os.mkdir(name, 0o755, dir_fd=repo_fd)
+    else:
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC
+        os.close(os.open(name, flags, 0o644, dir_fd=repo_fd))
+    return True
+
+
+def repositories(repos_fd):
+    """(path below the repos folder, descriptor) of each bare repository."""
+    for name in sorted(os.listdir(repos_fd)):
+        if name.endswith(".git"):
+            fd = open_dir(name, repos_fd)
+            if fd is not None:
+                yield name, fd
+            continue
+        owner_fd = open_dir(name, repos_fd)
+        if owner_fd is None:
+            continue
+        try:
+            for sub in sorted(os.listdir(owner_fd)):
+                if sub.endswith(".git"):
+                    fd = open_dir(sub, owner_fd)
+                    if fd is not None:
+                        yield f"{name}/{sub}", fd
+        finally:
+            os.close(owner_fd)
+
+
+def main(argv):
+    if len(argv) < 3:
+        sys.exit("usage: make-bare-repo-files <repos folder> <name>=<file|directory>...")
+    wanted = []
+    for spec in argv[2:]:
+        name, _, kind = spec.partition("=")
+        if not name or "/" in name or name in (".", "..") or kind not in KINDS:
+            sys.exit(f"make-bare-repo-files: not <name>=<file|directory>: {spec}")
+        wanted.append((name, kind))
+    repos_fd = open_dir(argv[1])
+    if repos_fd is None:
+        sys.exit(f"make-bare-repo-files: {argv[1]} is missing, a link or not a folder")
+    try:
+        for rel, fd in repositories(repos_fd):
+            try:
+                for name, kind in wanted:
+                    if make(fd, name, kind):
+                        print(f"{rel}/{name}")
+            finally:
+                os.close(fd)
+    finally:
+        os.close(repos_fd)
+
+
+if __name__ == "__main__":
+    main(sys.argv)

@@ -103,7 +103,7 @@
     # Read-only to sandboxed commands (vars/sandbox.yml), so made before any
     # session starts: the sandbox can only hold what is there. A link a
     # sandboxed command left in the place of one goes first.
-    - name: Look at the caches sandboxed commands may not write
+    - name: Look at the folders sandboxed commands may not write
       ansible.builtin.stat:
         path: "{{ agent_home }}/{{ item }}"
       loop: "{{ claude_caches_made }}"
@@ -117,11 +117,11 @@
       loop_control:
         label: "{{ item.item }}"
 
-    - name: Create those caches
+    - name: Create those folders
       ansible.builtin.file:
         path: "{{ agent_home }}/{{ item }}"
         state: directory
-        mode: "0755"
+        mode: "{{ '0700' if item in claude_caches_private else '0755' }}"
       loop: "{{ claude_caches_made }}"
 
     # The agent user's socket folders that are there only once a program

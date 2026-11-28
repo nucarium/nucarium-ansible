@@ -87,6 +87,23 @@
       failed_when: workspace_clone.rc != 0 and 'repo already available' not in workspace_clone.stderr
       loop: "{{ repos }}"
 
+    # Sandboxed commands may not write each bare repository's hooks, config
+    # and FETCH_HEAD (sandbox_bare_protected), and the sandbox holds one
+    # read-only only if it is there when a session starts: a missing one a
+    # command could make, as a link that a fetch outside the sandbox would
+    # follow. A new clone has no FETCH_HEAD until its first fetch. So each
+    # missing one is made, and a link, a hard link or one of the wrong kind
+    # in its place is replaced, before the fetch below and before any
+    # session starts.
+    - name: Make what sandboxed commands may not write in each bare repository
+      ansible.builtin.script:
+        cmd: >-
+          make-bare-repo-files {{ nucleus_root }}/.repos
+          {{ sandbox_bare_protected.items() | map('join', '=') | join(' ') }}
+        executable: python3
+      register: workspace_bare_files
+      changed_when: workspace_bare_files.stdout | length > 0
+
     - name: Fetch every repository
       ansible.builtin.command: nucleate refresh
       changed_when: false

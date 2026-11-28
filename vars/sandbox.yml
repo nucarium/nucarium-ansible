@@ -54,3 +54,12 @@ sandbox_caches_protected:
   - pypoetry
 sandbox_agent_dirs_protected: >-
   {{ (sandbox_caches_protected | map('regex_replace', '^', '.cache/') | list) + ['.cache/nucarium', '.local/state/nucleated'] }}
+
+# In each bare repository of the host's nucleus, what sandboxed commands may
+# not write (claude_sandbox_deny_write in the claude role says why), and
+# what kind each is. The workspace role makes each one that is missing,
+# before any session starts.
+sandbox_bare_protected:
+  hooks: directory
+  config: file
+  FETCH_HEAD: file

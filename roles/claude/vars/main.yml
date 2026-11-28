@@ -83,7 +83,7 @@ claude_bare_repos: >-
   + claude_bare_found) | unique | map('regex_replace', '^', nucleus_root ~ '/.repos/') | list }}
 claude_repos_dir: "{{ nucleus_root }}/.repos"
 claude_bare_owners: "{{ claude_bare_repos | map('dirname') | reject('equalto', claude_repos_dir) | unique | list }}"
-claude_bare_protected: [hooks, config, FETCH_HEAD]
+claude_bare_protected: "{{ sandbox_bare_protected.keys() | list }}"
 claude_sandbox_deny_write: "{{ claude_bare_repos | product(claude_bare_protected) | map('join', '/') | list }}"
 
 # Where sandboxed commands may write besides the session folder (the
@@ -104,9 +104,12 @@ claude_sandbox_allow_write: >-
 claude_sandbox_deny_in_allowed: >-
   {{ sandbox_agent_dirs_protected | map('regex_replace', '^', '~/') | list }}
 
-# The protected caches the claude role makes, and Corepack's own folder in
-# one of them, where Corepack outside a session keeps pnpm.
-claude_caches_made: "{{ (sandbox_caches_protected | map('regex_replace', '^', '.cache/') | list) + ['.cache/node/corepack'] }}"
+# Every folder sandboxed commands may not write inside one they may
+# (sandbox_agent_dirs_protected), which the claude role makes, and
+# Corepack's own folder in one of them, where Corepack outside a session
+# keeps pnpm. nucleated keeps its state folder private.
+claude_caches_made: "{{ sandbox_agent_dirs_protected + ['.cache/node/corepack'] }}"
+claude_caches_private: [.local/state/nucleated]
 
 # The folders of a container environment's login that its container gets
 # read-only besides skills/, which every login has (agent_servers_login_protected
