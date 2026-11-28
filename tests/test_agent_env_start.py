@@ -71,10 +71,9 @@ class AgentEnvStart(unittest.TestCase):
     def test_lists_the_hooks_of_each_repository(self):
         done = self.run_start()
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
-        repo = self.path(".repos/web.git")
         hooks = self.path(".repos/web.git/hooks")
         with open(self.out) as f:
-            self.assertEqual(f.read(), f"NUCARIUM_HOOK_VOLUMES=--volume={repo}:{repo} --volume={hooks}:{hooks}:ro\n")
+            self.assertEqual(f.read(), f"NUCARIUM_HOOK_VOLUMES=--volume={hooks}:{hooks}:ro\n")
 
     def test_lists_the_hooks_of_a_repository_in_an_owner_folder(self):
         os.makedirs(self.path(".repos/octo/api.git/hooks"))
@@ -99,13 +98,26 @@ class AgentEnvStart(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         with open(self.out) as f:
             listed = f.read().removeprefix("NUCARIUM_HOOK_VOLUMES=").split()
-        for name in (".repos/web.git", ".repos/octo/api.git", ".repos/octo/cli.git"):
+        for name in (".repos/octo/api.git", ".repos/octo/cli.git"):
             repo = self.path(name)
             self.assertIn(f"--volume={repo}:{repo}", listed)
         owner = self.path(".repos/octo")
         self.assertEqual(listed.count(f"--volume={owner}:{owner}"), 1)
         repos = self.path(".repos")
         self.assertNotIn(f"--volume={repos}:{repos}", listed)
+
+    def test_leaves_a_repository_outside_an_owner_folder_movable(self):
+        # nucleated moves a repository at .repos/<name>.git (made before
+        # nucleate 0.12.0) into its owner's folder, inside the container,
+        # by renaming it, which a mount of its own would refuse.
+        done = self.run_start()
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        with open(self.out) as f:
+            listed = f.read().removeprefix("NUCARIUM_HOOK_VOLUMES=").split()
+        repo = self.path(".repos/web.git")
+        hooks = self.path(".repos/web.git/hooks")
+        self.assertNotIn(f"--volume={repo}:{repo}", listed)
+        self.assertIn(f"--volume={hooks}:{hooks}:ro", listed)
 
     def test_skips_an_owner_folder_that_is_a_link(self):
         elsewhere = os.path.join(self.tmp.name, "elsewhere")

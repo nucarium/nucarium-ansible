@@ -27,11 +27,12 @@
 # Otherwise writes <file>, which the unit reads for the container's command
 # line: a read-only mount, on top of the nucleus the container writes, of
 # each bare repository's hooks folder, so that nothing in the container
-# plants a hook a git run on the host might run. The repository's folder,
-# and its owner's folder, are each a mount of their own too, writable, so
-# that neither can be renamed aside, read-only hooks and all, and replaced.
-# A repository added while the container runs has writable hooks until its
-# next start. Only a folder whose name a repository can have is mounted,
+# plants a hook a git run on the host might run. A repository in its
+# owner's folder, and that folder, are each a mount of their own too,
+# writable, so that neither can be renamed aside, read-only hooks and all,
+# and replaced. One at .repos/<name>.git, from before owner folders, is
+# not, so that nucleated can move it into one. A repository added while the
+# container runs has writable hooks until its next start. Only a folder whose name a repository can have is mounted,
 # and only when neither it, its owner's folder nor its hooks folder is a
 # link: anything else would let a session choose what the next container
 # mounts. The check comes a moment before podman mounts it, a window in
@@ -119,12 +120,18 @@ for repo in "$nucleus"/.repos/*.git "$nucleus"/.repos/*/*.git; do
     echo "agent-env-start: not mounting $hooks read-only: not a repository's own hooks folder" >&2
     continue
   fi
+  # One at .repos/<name>.git is not a mount of its own: nucleated moves it
+  # into its owner's folder, inside the container, by renaming it, which a
+  # mount refuses. It is one from the next start after that.
   owner=${repo%/*}
-  if [ "$owner" != "$nucleus/.repos" ] && [[ " ${owners[*]} " != *" $owner "* ]]; then
-    owners+=("$owner")
-    volumes+=("--volume=$owner:$owner")
+  if [ "$owner" != "$nucleus/.repos" ]; then
+    if [[ " ${owners[*]} " != *" $owner "* ]]; then
+      owners+=("$owner")
+      volumes+=("--volume=$owner:$owner")
+    fi
+    volumes+=("--volume=$repo:$repo")
   fi
-  volumes+=("--volume=$repo:$repo" "--volume=$hooks:$hooks:ro")
+  volumes+=("--volume=$hooks:$hooks:ro")
 done
 
 tmp=$(mktemp "$out.XXXXXX")

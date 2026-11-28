@@ -89,7 +89,8 @@ Environment=AGENT_SERVER_START=/etc/nucarium/environments/{{ env.name }}/start.s
 # read-only too, with the repository's folder and its owner's each a mount
 # of its own so that neither can be renamed aside (agent-env-start lists
 # them as they are at the container's start; one cloned while it runs has
-# writable hooks until the next). A
+# writable hooks until the next, and one at .repos/<name>.git, which
+# nucleated moves into its owner's folder, is not a mount of its own). A
 # repository's config stays writable, as nucleate hook-create records
 # branches there: nucleated, which runs git in this nucleus on the host, and
 # nucleate, from nucleate_minimum_for_containers (which the playbook
