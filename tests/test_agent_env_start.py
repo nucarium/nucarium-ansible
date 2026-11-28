@@ -17,6 +17,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 SCRIPT = os.path.join(HERE, "..", "roles", "agent_servers", "files", "agent-env-start")
 
 
+LOGIN_FOLDERS = ("skills", "rules", "agents", "commands", "output-styles", "plugins")
+
+
 class AgentEnvStart(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -38,7 +41,8 @@ class AgentEnvStart(unittest.TestCase):
         self.env = dict(os.environ, PATH=bin_dir + os.pathsep + os.environ["PATH"])
         self.out = os.path.join(root, "volumes")
         self.login = os.path.join(root, ".claude-main")
-        os.makedirs(os.path.join(self.login, "skills"))
+        for name in LOGIN_FOLDERS:
+            os.makedirs(os.path.join(self.login, name))
         for name in ("settings.json", "CLAUDE.md", ".claude.json"):
             with open(os.path.join(self.login, name), "w") as f:
                 f.write("{}\n")
@@ -173,6 +177,18 @@ class AgentEnvStart(unittest.TestCase):
         with open(os.path.join(self.login, "skills"), "w") as f:
             f.write("")
         self.assert_login_refused("skills", "not a folder")
+
+    def test_refuses_each_missing_login_folder(self):
+        for name in LOGIN_FOLDERS:
+            with self.subTest(name=name):
+                os.rmdir(os.path.join(self.login, name))
+                self.assert_login_refused(name, "missing")
+                os.makedirs(os.path.join(self.login, name))
+
+    def test_refuses_login_rules_as_a_link(self):
+        os.rmdir(os.path.join(self.login, "rules"))
+        os.symlink(self.nucleus, os.path.join(self.login, "rules"))
+        self.assert_login_refused("rules", "a link")
 
     def test_refuses_a_login_folder_that_is_a_link(self):
         moved = self.login + "-moved"

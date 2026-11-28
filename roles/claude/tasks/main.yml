@@ -49,6 +49,20 @@
         loop_var: env
         label: "{{ env.name }}"
 
+    # A container environment's container gets these read-only, and does not
+    # start without them (agent-env-start).
+    - name: Create each container environment's login folders
+      ansible.builtin.file:
+        path: "{{ env_config_dir }}/{{ pair.1 }}"
+        state: directory
+        mode: "0755"
+      loop: "{{ environments | selectattr('name', 'in', nucarium_container_envs) | product(claude_login_dirs) | list }}"
+      loop_control:
+        loop_var: pair
+        label: "{{ pair.0.name }}: {{ pair.1 }}"
+      vars:
+        env: "{{ pair.0 }}"
+
     # Read-only to sandboxed commands (vars/sandbox.yml), so made before any
     # session starts: the sandbox can only hold what is there. A link a
     # sandboxed command left in the place of one goes first.

@@ -18,7 +18,9 @@
 # - one of the files in its login's folder that the container gets
 #   read-only, so that no session plants hooks or instructions there for
 #   later ones, is missing, a link, or not what it should be: settings.json,
-#   CLAUDE.md and the folder skills/. The playbook makes all of them.
+#   CLAUDE.md and the folders skills/, rules/, agents/, commands/,
+#   output-styles/ and plugins/ (agent_servers_login_protected). The
+#   playbook makes all of them.
 # - the environment has no image yet: nucarium-env-setup@<name>.service
 #   builds it, and starts this unit once it is there.
 #
@@ -75,7 +77,7 @@ if [ -n "$login" ]; then
     echo "Environment $name's agent server does not start: its login's folder $login is missing or not a folder."
     exit 1
   fi
-  check "$login" "its login's folder" claude f:settings.json f:CLAUDE.md d:skills
+  check "$login" "its login's folder" claude f:settings.json f:CLAUDE.md d:skills d:rules d:agents d:commands d:output-styles d:plugins
 fi
 
 image="localhost/nucarium-env-$name:current"

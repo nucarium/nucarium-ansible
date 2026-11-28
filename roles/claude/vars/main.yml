@@ -86,6 +86,13 @@ claude_sandbox_deny_in_allowed: >-
 # one of them, where Corepack outside a session keeps pnpm.
 claude_caches_made: "{{ (sandbox_caches_protected | map('regex_replace', '^', '.cache/') | list) + ['.cache/node/corepack'] }}"
 
+# The folders of a container environment's login that its container gets
+# read-only besides skills/, which every login has (agent_servers_login_protected
+# in the agent_servers role): rules/, agents/, commands/, output-styles/ and
+# plugins/, which every later session of the login reads as instructions,
+# subagents, commands and plugins.
+claude_login_dirs: [rules, agents, commands, output-styles, plugins]
+
 # Instruction files Claude Code would read in the folders above a session's
 # folder, which only the playbook writes: none is loaded
 # (claudeMdExcludes). The nucleus's own AGENTS.md and CLAUDE.md are.

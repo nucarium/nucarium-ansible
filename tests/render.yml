@@ -833,6 +833,11 @@
               ['ro', env.config_dir ~ '/settings.json', env.config_dir ~ '/settings.json'],
               ['ro', env.config_dir ~ '/CLAUDE.md', env.config_dir ~ '/CLAUDE.md'],
               ['ro', env.config_dir ~ '/skills', env.config_dir ~ '/skills'],
+              ['ro', env.config_dir ~ '/rules', env.config_dir ~ '/rules'],
+              ['ro', env.config_dir ~ '/agents', env.config_dir ~ '/agents'],
+              ['ro', env.config_dir ~ '/commands', env.config_dir ~ '/commands'],
+              ['ro', env.config_dir ~ '/output-styles', env.config_dir ~ '/output-styles'],
+              ['ro', env.config_dir ~ '/plugins', env.config_dir ~ '/plugins'],
               ['ro', agent_home ~ '/.local/share/claude', agent_home ~ '/.local/share/claude'],
               ['ro', agent_home ~ '/.local/bin', agent_home ~ '/.local/bin'],
               ['ro', agent_home ~ '/.config/nucleated-hook', agent_home ~ '/.config/nucleated-hook'],
@@ -882,6 +887,8 @@
           - render_checked | reject('equalto', '.claude/settings.json') | list | sort == nucarium_nucleus_protected | sort
           - "'.claude/settings.json' in render_checked"
           - render_login_checked | sort == agent_servers_login_protected | sort
+          # The claude role makes every folder of them.
+          - agent_servers_login_protected | difference(['settings.json', 'CLAUDE.md', 'skills']) | sort == claude_login_dirs | sort
         quiet: true
       vars:
         render_script: "{{ lookup('ansible.builtin.file', playbook_dir ~ '/../roles/agent_servers/files/agent-env-start') }}"

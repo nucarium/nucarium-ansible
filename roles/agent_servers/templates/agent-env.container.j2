@@ -103,12 +103,13 @@ Volume={{ env_nucleus }}/.worktrees:{{ env_nucleus }}/.worktrees
 Volume={{ env_nucleus }}/{{ path }}:{{ env_nucleus }}/{{ path }}:ro
 {% endfor %}
 PodmanArgs=$NUCARIUM_HOOK_VOLUMES
-# The login's configuration folder. Read-only on top of it what the
-# playbook writes there and every later session reads as hooks and
-# instructions: settings.json, CLAUDE.md and skills/ (agent-env-start
-# refuses to start the container when one is missing or a link). The rest,
-# its sign-in and .claude.json among them, stays writable: Claude Code
-# writes them.
+# The login's configuration folder. Read-only on top of it what every later
+# session reads as hooks, instructions or commands: settings.json,
+# CLAUDE.md, and skills/, rules/, agents/, commands/, output-styles/ and
+# plugins/ (agent-env-start refuses to start the container when one is
+# missing or a link). The rest, its sign-in and .claude.json among them,
+# stays writable: Claude Code writes them. The agent server takes out of
+# .claude.json, at every start, every MCP server but nucleate's.
 Volume={{ env_config_dir }}:{{ env_config_dir }}
 {% for path in agent_servers_login_protected %}
 Volume={{ env_config_dir }}/{{ path }}:{{ env_config_dir }}/{{ path }}:ro
