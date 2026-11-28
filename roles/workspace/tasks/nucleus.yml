@@ -94,7 +94,8 @@
     # follow. A new clone has no FETCH_HEAD until its first fetch. So each
     # missing one is made, and a link, a hard link or one of the wrong kind
     # in its place is replaced, before the fetch below and before any
-    # session starts.
+    # session starts. Such a config is not replaced, as it holds the
+    # repository's remote: the run stops and names it.
     - name: Make what sandboxed commands may not write in each bare repository
       ansible.builtin.script:
         cmd: >-

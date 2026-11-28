@@ -1,7 +1,8 @@
 """make-bare-repo-files, as the workspace role runs it on the host's nucleus:
 in each bare repository it makes the files and folders sandboxed commands
-may not write, replacing a link, a hard link or one of the wrong kind, and
-never follows a link out of the repositories folder.
+may not write, replacing a link, a hard link or one of the wrong kind (but
+stopping on such a config rather than lose it), and never follows a link out
+of the repositories folder.
 """
 
 import os
@@ -12,7 +13,7 @@ import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SCRIPT = os.path.join(HERE, "..", "roles", "workspace", "files", "make-bare-repo-files")
-WANTED = ["hooks=directory", "config=file", "FETCH_HEAD=file"]
+WANTED = ["hooks=directory", "config=kept-file", "FETCH_HEAD=file"]
 
 
 class MakeBareRepoFiles(unittest.TestCase):
@@ -25,6 +26,8 @@ class MakeBareRepoFiles(unittest.TestCase):
         self.write(self.target, "keep me\n")
 
     def tearDown(self):
+        for folder, _, _ in os.walk(self.tmp.name):
+            os.chmod(folder, 0o755)
         self.tmp.cleanup()
 
     def write(self, path, text):
@@ -113,6 +116,46 @@ class MakeBareRepoFiles(unittest.TestCase):
         self.assertFalse(os.path.islink(os.path.join(repo, "hooks")))
         self.assertEqual(os.listdir(os.path.join(repo, "hooks")), [])
         self.assertEqual(os.listdir(planted), ["post-merge"])
+
+    def test_makes_a_missing_config(self):
+        repo = self.repo("web.git", fetch_head=True)
+        os.unlink(os.path.join(repo, "config"))
+        done = self.run_script()
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(done.stdout, "web.git/config\n")
+        self.assert_plain_file(os.path.join(repo, "config"))
+
+    def test_stops_on_a_config_with_a_second_name_and_keeps_it(self):
+        repo = self.repo("octo/api.git")
+        config = os.path.join(repo, "config")
+        snapshot = os.path.join(self.outside, "snap-config")
+        os.link(config, snapshot)
+        done = self.run_script()
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("octo/api.git/config", done.stderr)
+        self.assertEqual(self.read(config), "[core]\n\tbare = true\n")
+        self.assertEqual(os.stat(config).st_nlink, 2)
+
+    def test_stops_on_a_config_that_is_a_link_and_leaves_both(self):
+        repo = self.repo("web.git")
+        config = os.path.join(repo, "config")
+        os.unlink(config)
+        os.symlink(self.target, config)
+        other = self.repo("octo/api.git")
+        done = self.run_script()
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("web.git/config", done.stderr)
+        self.assertTrue(os.path.islink(config))
+        self.assertEqual(self.read(self.target), "keep me\n")
+        # The other repositories are still seen to.
+        self.assert_plain_file(os.path.join(other, "FETCH_HEAD"))
+
+    def test_stops_on_a_repository_it_cannot_open(self):
+        repo = self.repo("octo/api.git")
+        os.chmod(repo, 0)
+        done = self.run_script()
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("octo/api.git", done.stderr)
 
     def test_leaves_a_repository_or_owner_folder_that_is_a_link(self):
         elsewhere = os.path.join(self.outside, "elsewhere")

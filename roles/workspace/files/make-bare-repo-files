@@ -4,33 +4,50 @@ not write, since the sandbox holds a path read-only only if it is there
 when a session starts: a missing one a command could make, as a link that a
 git run outside the sandbox would follow.
 
-  make-bare-repo-files <repos folder> <name>=<file|directory>...
+  make-bare-repo-files <repos folder> <name>=<file|kept-file|directory>...
 
 For each bare repository, <repos folder>/<name>.git or
 <repos folder>/<owner>/<name>.git, each name given is made when it is
 missing, as an empty file or a folder. One that is a link, of the other
-kind, or a file with a second name (a hard link) is replaced. A repository
-or owner folder that is a link is left alone. Each step works from the
-folder already opened, so a folder swapped for a link meanwhile is never
-followed. Prints the path of each one it made.
+kind, or a file with a second name (a hard link) is replaced, except a
+kept-file (a repository's config, which holds its remote): that is left as
+it is, named on stderr, and the run ends with status 1 once every other
+repository is seen to. A repository or owner folder that is a link is left
+alone, and one that cannot be opened for another reason stops the run.
+Each step works from the folder already opened, so a folder swapped for a
+link meanwhile is never followed. Prints the path of each one it made.
 """
 
+import errno
 import os
 import shutil
 import stat
 import sys
 
-KINDS = ("file", "directory")
+KINDS = ("file", "kept-file", "directory")
 OPEN_DIR = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+# What opening a folder with O_NOFOLLOW and O_DIRECTORY gives when it is
+# missing, a link or not a folder.
+NOT_A_FOLDER = (errno.ENOENT, errno.ENOTDIR, errno.ELOOP)
 
 
-def open_dir(name, dir_fd=None):
+class Kept(Exception):
+    """A kept-file that is not in place."""
+
+
+class Unopened(Exception):
+    """A folder that is there but cannot be opened."""
+
+
+def open_dir(name, dir_fd=None, label=None):
     """A folder's descriptor, or None when it is missing, a link or not a
     folder."""
     try:
         return os.open(name, OPEN_DIR, dir_fd=dir_fd)
-    except (FileNotFoundError, NotADirectoryError, OSError):
-        return None
+    except OSError as error:
+        if error.errno in NOT_A_FOLDER:
+            return None
+        raise Unopened(f"cannot open {label or name}: {error.strerror}") from error
 
 
 def in_place(st, kind):
@@ -48,6 +65,8 @@ def make(repo_fd, name, kind):
     if st is not None:
         if in_place(st, kind):
             return False
+        if kind == "kept-file":
+            raise Kept()
         if stat.S_ISDIR(st.st_mode):
             shutil.rmtree(name, dir_fd=repo_fd)
         else:
@@ -64,17 +83,17 @@ def repositories(repos_fd):
     """(path below the repos folder, descriptor) of each bare repository."""
     for name in sorted(os.listdir(repos_fd)):
         if name.endswith(".git"):
-            fd = open_dir(name, repos_fd)
+            fd = open_dir(name, repos_fd, name)
             if fd is not None:
                 yield name, fd
             continue
-        owner_fd = open_dir(name, repos_fd)
+        owner_fd = open_dir(name, repos_fd, name)
         if owner_fd is None:
             continue
         try:
             for sub in sorted(os.listdir(owner_fd)):
                 if sub.endswith(".git"):
-                    fd = open_dir(sub, owner_fd)
+                    fd = open_dir(sub, owner_fd, f"{name}/{sub}")
                     if fd is not None:
                         yield f"{name}/{sub}", fd
         finally:
@@ -82,27 +101,48 @@ def repositories(repos_fd):
 
 
 def main(argv):
+    usage = "<name>=<file|kept-file|directory>"
     if len(argv) < 3:
-        sys.exit("usage: make-bare-repo-files <repos folder> <name>=<file|directory>...")
+        sys.exit(f"usage: make-bare-repo-files <repos folder> {usage}...")
     wanted = []
     for spec in argv[2:]:
         name, _, kind = spec.partition("=")
         if not name or "/" in name or name in (".", "..") or kind not in KINDS:
-            sys.exit(f"make-bare-repo-files: not <name>=<file|directory>: {spec}")
+            sys.exit(f"make-bare-repo-files: not {usage}: {spec}")
         wanted.append((name, kind))
-    repos_fd = open_dir(argv[1])
+    try:
+        repos_fd = open_dir(argv[1])
+    except Unopened as error:
+        sys.exit(f"make-bare-repo-files: {error}")
     if repos_fd is None:
         sys.exit(f"make-bare-repo-files: {argv[1]} is missing, a link or not a folder")
+    kept = []
+    unopened = None
     try:
         for rel, fd in repositories(repos_fd):
             try:
                 for name, kind in wanted:
-                    if make(fd, name, kind):
-                        print(f"{rel}/{name}")
+                    try:
+                        if make(fd, name, kind):
+                            print(f"{rel}/{name}")
+                    except Kept:
+                        kept.append(f"{rel}/{name}")
             finally:
                 os.close(fd)
+    except Unopened as error:
+        unopened = error
     finally:
         os.close(repos_fd)
+    for path in kept:
+        print(
+            f"{argv[1]}/{path} is a link, has a second name (a hard link) or is not a file. "
+            "Make it a file of its own again, with the same content, and run the playbook again.",
+            file=sys.stderr,
+        )
+    if unopened is not None:
+        print(f"make-bare-repo-files: in {argv[1]}, {unopened}", file=sys.stderr)
+    if kept or unopened is not None:
+        sys.exit(1)
 
 
 if __name__ == "__main__":
