@@ -92,6 +92,8 @@
               cgroup=$(cat "$pid/cgroup" 2> /dev/null) || continue
               case "$cgroup" in */agent-env-*.service*) continue ;; esac
               unit=$(printf '%s\n' "$cgroup" | grep -o 'agent-server@[^/]*\.service' | head -n 1)
+              # tmux runs each agent server's claude in a scope of its own.
+              [ -n "$unit" ] || case "$cgroup" in */tmux-spawn-*.scope*) unit=tmux ;; esac
               echo "$pid ${unit:--}"
             done
           - sh
@@ -107,8 +109,13 @@
         toolchain_set_aside_found_claude: "{{ toolchain_set_aside_claude.stdout_lines | default([]) | map('split') | list }}"
         toolchain_set_aside_running: >-
           {{ (toolchain_set_aside_servers.stdout_lines | default([]) | map('split') | map('first') | list
-              + toolchain_set_aside_found_claude | map('last') | reject('equalto', '-') | list) | unique }}
-        toolchain_set_aside_by_hand: "{{ toolchain_set_aside_found_claude | selectattr('1', 'equalto', '-') | map('first') | list }}"
+              + toolchain_set_aside_found_claude | map('last') | reject('in', ['-', 'tmux']) | list) | unique }}
+        # A claude in a tmux scope is an agent server's while one runs, and
+        # was started by hand otherwise.
+        toolchain_set_aside_by_hand: >-
+          {{ toolchain_set_aside_found_claude
+             | selectattr('1', 'in', ['-'] if toolchain_set_aside_running else ['-', 'tmux'])
+             | map('first') | list }}
       ansible.builtin.fail:
         msg: >-
           {% if toolchain_set_aside_running %}Stop the agent servers on the host before this run, as {{ agent_user | default('the agent user') }}:

@@ -209,6 +209,16 @@ class SetAside(unittest.TestCase):
         self.assertIn("agent-server@main.service", done.stdout + done.stderr)
         self.assertTrue(os.path.isdir(os.path.join(self.home, ".m2")))
 
+    def test_takes_a_claude_in_tmux_as_the_running_agent_servers(self):
+        self.write(".m2/settings.xml")
+        with open(self.units, "w") as f:
+            f.write("agent-server@main.service loaded active running Agent server main\n")
+        self.process(4245, "/user.slice/user-1000.slice/user@1000.service/app.slice/tmux-spawn-7.scope")
+        done = self.play(BOTH, ok=False)
+        self.assertIn("agent-server@main.service", done.stdout + done.stderr)
+        self.assertNotIn("by hand", done.stdout + done.stderr)
+        self.assertTrue(os.path.isdir(os.path.join(self.home, ".m2")))
+
     def test_goes_on_past_sessions_in_containers_and_other_users_processes(self):
         self.write(".m2/settings.xml")
         self.process(5001, "/user.slice/user-1000.slice/user@1000.service/app.slice/agent-env-closed.service/libpod-payload-0123abcd")
