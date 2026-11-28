@@ -19,6 +19,7 @@ shell_files="
   roles/day2/files/agent-gc
   roles/env_setup/files/nucarium-env-setup
   roles/env_runtime/files/build/nucarium-env-build
+  roles/base/files/check-keyring
 "
 
 echo "== syntax"
