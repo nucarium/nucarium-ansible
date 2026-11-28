@@ -82,13 +82,17 @@ def main():
             remove(out)
             continue
         os.makedirs(os.path.dirname(out), mode=0o750, exist_ok=True)
-        # One that fails keeps the token it had, and the others are still
-        # minted.
+        # One that fails for a while (the network, GitHub) keeps the token it
+        # had, and the others are still minted. One GitHub refuses loses it:
+        # the token it had was asked for something else (other
+        # repositories, other permissions, or everything, as a minter before
+        # this one asked for), which the settings no longer give it.
         try:
             write(out, mint(assertion, repositories))
         except urllib.error.HTTPError as e:
             if e.code == 422:
                 refused = True
+                remove(out)
             else:
                 passing = True
             print(f"agent-github-token: no token for {name} ({', '.join(repositories)}): "
