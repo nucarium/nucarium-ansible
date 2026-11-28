@@ -5,9 +5,11 @@ name: Pin nucleate
 # That repository's Binaries workflow sends the version and the archives'
 # checksums once the archives are attached to the release. This workflow then:
 #
-#   1. downloads the two Linux archives the playbook installs, x86_64 and
-#      aarch64, and refuses either unless it hashes to the checksum it was
-#      sent;
+#   1. refuses the release unless its tag is on nucarium-cli's main,
+#      downloads the two Linux archives the playbook installs, x86_64 and
+#      aarch64, refuses either unless it hashes to the checksum it was sent,
+#      and checks their build attestations (required once the release pinned
+#      now has one);
 #   2. rewrites nucleate_version, nucleate_sha256 and nucleate_sha256_aarch64
 #      in group_vars/all.yml, those three lines and nothing else;
 #   3. commits that to main as "feat: nucleate X.Y.Z".
@@ -16,10 +18,11 @@ name: Pin nucleate
 # publishing that release starts package.yml, which packs the recipe and
 # tells the installer.
 #
-# Needs two secrets, GH_APP_ID and GH_PRIVATE_KEY, the Robot App's, and the
-# App installed on nucarium-cli as well as here. The commit is made as the App
-# and through the API: a push made with the workflow's own token would not
-# start Release, and a commit made through the API is signed by GitHub.
+# Needs two secrets, GH_APP_ID and GH_PRIVATE_KEY, the Robot App's, in the
+# release environment, and the App installed on nucarium-cli as well as here.
+# The commit is made as the App and through the API: a push made with the
+# workflow's own token would not start Release, and a commit made through the
+# API is signed by GitHub.
 
 on:
   repository_dispatch:
@@ -48,6 +51,7 @@ env:
 jobs:
   pin:
     runs-on: ubuntu-latest
+    environment: release
     steps:
       - name: Refuse a version or a checksum of the wrong shape
         run: |
@@ -64,7 +68,7 @@ jobs:
             exit 1
           fi
 
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -93,10 +97,11 @@ jobs:
             exit 0
           fi
           echo "move=true" >> "$GITHUB_OUTPUT"
+          echo "pinned=$pinned" >> "$GITHUB_OUTPUT"
 
       - name: Generate a read-only Robot App token for nucleate's repository
         if: steps.now.outputs.move == 'true'
-        uses: actions/create-github-app-token@v3
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         id: cli-token
         with:
           app-id: ${{ secrets.GH_APP_ID }}
@@ -104,6 +109,14 @@ jobs:
           owner: nucarium
           repositories: nucarium-cli
           permission-contents: read
+
+      # A release made from any other commit, or a tag moved off main, is
+      # never pinned.
+      - name: Refuse a release that is not on nucleate's main
+        if: steps.now.outputs.move == 'true'
+        env:
+          GH_TOKEN: ${{ steps.cli-token.outputs.token }}
+        run: .github/scripts/check-upstream-release.sh on-main nucarium/nucarium-cli "v$VERSION"
 
       # The same files, from the same addresses, that the playbook downloads.
       - name: Download the archives and check they are the ones described
@@ -124,6 +137,20 @@ jobs:
           check "$TARGET" "$SHA256"
           check "$TARGET_AARCH64" "$SHA256_AARCH64"
 
+      # nucleate's Binaries workflow attests each archive it builds. Once the
+      # archive pinned now has an attestation, one is required of every later
+      # release, so hand-uploaded archives are refused.
+      - name: Check the archives were built by nucleate's Binaries workflow
+        if: steps.now.outputs.move == 'true'
+        env:
+          GH_TOKEN: ${{ steps.cli-token.outputs.token }}
+          PINNED: ${{ steps.now.outputs.pinned }}
+        run: |
+          script=.github/scripts/check-upstream-release.sh
+          required=$($script has-attestation nucarium/nucarium-cli "$PINNED")
+          $script attested nucarium/nucarium-cli .github/workflows/binaries.yml "v$VERSION" "$required" \
+            "$RUNNER_TEMP/nucleate-v$VERSION-$TARGET.tar.gz" "$RUNNER_TEMP/nucleate-v$VERSION-$TARGET_AARCH64.tar.gz"
+
       - name: Move the pin
         if: steps.now.outputs.move == 'true'
         run: |
@@ -139,13 +166,15 @@ jobs:
           test "$(git status --porcelain --untracked-files=all)" = " M $SETTINGS"
           test "$(git diff --numstat -- "$SETTINGS" | cut -f1,2)" = "$(printf '3\t3')"
 
+      # Enough to write the one file to main, and nothing else.
       - name: Generate Robot App token for this repository
         if: steps.now.outputs.move == 'true'
-        uses: actions/create-github-app-token@v3
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         id: app-token
         with:
           app-id: ${{ secrets.GH_APP_ID }}
           private-key: ${{ secrets.GH_PRIVATE_KEY }}
+          permission-contents: write
 
       # The file is replaced only if it is still the one that was checked out.
       # If main has changed it since, the call is refused and nothing changes:
