@@ -101,10 +101,10 @@ claude_caches_made: "{{ (sandbox_caches_protected | map('regex_replace', '^', '.
 
 # The folders of a container environment's login that its container gets
 # read-only besides skills/, which every login has (agent_servers_login_protected
-# in the agent_servers role): rules/, agents/, commands/, output-styles/ and
-# plugins/, which every later session of the login reads as instructions,
-# subagents, commands and plugins.
-claude_login_dirs: [rules, agents, commands, output-styles, plugins]
+# in the agent_servers role), which every later session of the login reads
+# as instructions, subagents, commands, plugins, hooks, workflows, routines
+# and mods.
+claude_login_dirs: [rules, agents, commands, output-styles, plugins, hooks, workflows, routines, dev-mods]
 
 # Instruction files Claude Code would read in the folders above a session's
 # folder, which only the playbook writes: none is loaded

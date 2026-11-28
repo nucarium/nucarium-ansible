@@ -444,6 +444,8 @@
       ansible.builtin.assert:
         that:
           - "render_settings.sandbox == {'enabled': false}"
+          # No session leaves the next one notes it reads as instructions.
+          - render_settings.autoMemoryEnabled is sameas false
           - render_settings.claudeMdExcludes == render_md_excludes
           - render_settings.autoUpdatesChannel == 'stable'
           - render_settings.permissions.deny | length == 3
@@ -839,12 +841,17 @@
               ['rw', env.config_dir | default(''), env.config_dir | default('')],
               ['ro', env.config_dir ~ '/settings.json', env.config_dir ~ '/settings.json'],
               ['ro', env.config_dir ~ '/CLAUDE.md', env.config_dir ~ '/CLAUDE.md'],
+              ['ro', env.config_dir ~ '/loop.md', env.config_dir ~ '/loop.md'],
               ['ro', env.config_dir ~ '/skills', env.config_dir ~ '/skills'],
               ['ro', env.config_dir ~ '/rules', env.config_dir ~ '/rules'],
               ['ro', env.config_dir ~ '/agents', env.config_dir ~ '/agents'],
               ['ro', env.config_dir ~ '/commands', env.config_dir ~ '/commands'],
               ['ro', env.config_dir ~ '/output-styles', env.config_dir ~ '/output-styles'],
               ['ro', env.config_dir ~ '/plugins', env.config_dir ~ '/plugins'],
+              ['ro', env.config_dir ~ '/hooks', env.config_dir ~ '/hooks'],
+              ['ro', env.config_dir ~ '/workflows', env.config_dir ~ '/workflows'],
+              ['ro', env.config_dir ~ '/routines', env.config_dir ~ '/routines'],
+              ['ro', env.config_dir ~ '/dev-mods', env.config_dir ~ '/dev-mods'],
               ['ro', agent_home ~ '/.local/share/claude', agent_home ~ '/.local/share/claude'],
               ['ro', agent_home ~ '/.local/bin', agent_home ~ '/.local/bin'],
               ['ro', agent_home ~ '/.config/nucleated-hook', agent_home ~ '/.config/nucleated-hook'],
@@ -895,7 +902,7 @@
           - "'.claude/settings.json' in render_checked"
           - render_login_checked | sort == agent_servers_login_protected | sort
           # The claude role makes every folder of them.
-          - agent_servers_login_protected | difference(['settings.json', 'CLAUDE.md', 'skills']) | sort == claude_login_dirs | sort
+          - agent_servers_login_protected | difference(['settings.json', 'CLAUDE.md', 'loop.md', 'skills']) | sort == claude_login_dirs | sort
         quiet: true
       vars:
         render_script: "{{ lookup('ansible.builtin.file', playbook_dir ~ '/../roles/agent_servers/files/agent-env-start') }}"

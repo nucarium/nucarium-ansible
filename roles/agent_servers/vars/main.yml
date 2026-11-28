@@ -11,16 +11,30 @@ agent_servers_nucleated: "{{ agent_home }}/.local/bin/nucleated"
 
 # What a container environment's login folder holds that its container gets
 # read-only (agent-env.container.j2), and agent-env-start checks: what every
-# later session of the login reads as hooks, instructions or commands. The
-# settings with the hooks, the login's own instructions, and its skills,
-# rules, subagents, commands, output styles and plugins. The claude role
-# writes the files and makes the folders (claude_login_dirs).
+# later session of the login reads as hooks, instructions or commands, as
+# Claude Code's own sandbox keeps them from a sandboxed command on the host.
+# The settings with the hooks, the login's own instructions, the prompt
+# /loop runs with none given (loop.md, empty), and its skills, rules,
+# subagents, commands, output styles, plugins, hooks, workflows, routines
+# and mods. The claude role writes the files and makes the folders
+# (claude_login_dirs).
+#
+# Not these, which Claude Code itself writes as sessions run, or which no
+# later session reads from the login: projects/ (each session's transcript;
+# auto-memory, which later sessions would read there, is off in a container
+# environment's settings), scheduled_tasks.json and launch.json (read from
+# a session's own folder), and daemon.json (Claude Code's daemon writes it).
 agent_servers_login_protected:
   - settings.json
   - CLAUDE.md
+  - loop.md
   - skills
   - rules
   - agents
   - commands
   - output-styles
   - plugins
+  - hooks
+  - workflows
+  - routines
+  - dev-mods

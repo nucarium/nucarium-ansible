@@ -17,7 +17,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 SCRIPT = os.path.join(HERE, "..", "roles", "agent_servers", "files", "agent-env-start")
 
 
-LOGIN_FOLDERS = ("skills", "rules", "agents", "commands", "output-styles", "plugins")
+LOGIN_FOLDERS = (
+    "skills", "rules", "agents", "commands", "output-styles", "plugins",
+    "hooks", "workflows", "routines", "dev-mods",
+)
 
 
 class AgentEnvStart(unittest.TestCase):
@@ -43,7 +46,7 @@ class AgentEnvStart(unittest.TestCase):
         self.login = os.path.join(root, ".claude-main")
         for name in LOGIN_FOLDERS:
             os.makedirs(os.path.join(self.login, name))
-        for name in ("settings.json", "CLAUDE.md", ".claude.json"):
+        for name in ("settings.json", "CLAUDE.md", "loop.md", ".claude.json"):
             with open(os.path.join(self.login, name), "w") as f:
                 f.write("{}\n")
 
@@ -184,6 +187,15 @@ class AgentEnvStart(unittest.TestCase):
                 os.rmdir(os.path.join(self.login, name))
                 self.assert_login_refused(name, "missing")
                 os.makedirs(os.path.join(self.login, name))
+
+    def test_refuses_a_missing_login_loop_md(self):
+        os.remove(os.path.join(self.login, "loop.md"))
+        self.assert_login_refused("loop.md", "missing")
+
+    def test_refuses_login_loop_md_as_a_folder(self):
+        os.remove(os.path.join(self.login, "loop.md"))
+        os.makedirs(os.path.join(self.login, "loop.md"))
+        self.assert_login_refused("loop.md", "not a file")
 
     def test_refuses_login_rules_as_a_link(self):
         os.rmdir(os.path.join(self.login, "rules"))

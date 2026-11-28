@@ -206,6 +206,19 @@
         label: "{{ env.name }}"
       when: not (playbook_dir ~ '/agent-context/CLAUDE.md') is file
 
+    # And an empty loop.md, which it gets read-only too: the prompt /loop
+    # runs with none given, which a session could otherwise leave there for
+    # the next.
+    - name: Give each container environment's login an empty loop.md
+      ansible.builtin.copy:
+        content: ""
+        dest: "{{ env_config_dir }}/loop.md"
+        mode: "0644"
+      loop: "{{ environments | selectattr('name', 'in', nucarium_container_envs) | list }}"
+      loop_control:
+        loop_var: env
+        label: "{{ env.name }}"
+
     - name: Install skills for each login
       ansible.builtin.copy:
         src: "{{ playbook_dir }}/agent-context/skills/"

@@ -51,10 +51,12 @@ read, but it has not been run end to end on real hardware.
   the agent user's on the box, and its server shows in the
   Claude app under the environment's name. Nothing in the container gains a
   privilege it did not start with, and its login's `settings.json`,
-  `CLAUDE.md`, `skills/`, `rules/`, `agents/`, `commands/`,
-  `output-styles/` and `plugins/` are read-only there, so no session leaves
-  hooks or instructions for the next. Its server removes every MCP server
-  but `nucleate`'s from the login's `.claude.json` each time it starts.
+  `CLAUDE.md`, `loop.md`, `skills/`, `rules/`, `agents/`, `commands/`,
+  `output-styles/`, `plugins/`, `hooks/`, `workflows/`, `routines/` and
+  `dev-mods/` are read-only there, and auto-memory is off, so no session
+  leaves hooks or instructions for the next. Its server removes every MCP
+  server but `nucleate`'s from the login's `.claude.json` each time it
+  starts.
 - **Container environments of other owners, if you want them.** Three keys
   are for an environment with `runtime: container` only; the playbook
   refuses each on the host. Each is left out by default, and the
