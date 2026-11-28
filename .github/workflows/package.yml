@@ -4,8 +4,11 @@ name: Package
 # When a release is published, pack the recipe the way the installer at
 # nucarium.sh expects it and attach it to that release: one archive,
 # nucarium-box-<version>.tar.gz, holding one folder, nucarium-box-<version>/,
-# with its checksum beside it. Then tell the installer's repository, so the
-# installer's pin moves to this release.
+# with its checksum beside it and a build attestation for it. Then tell the
+# installer's repository, so the installer's pin moves to this release.
+#
+# A tag whose commit is not on main is refused, and an asset already on the
+# release is never replaced.
 
 on:
   release:
@@ -26,11 +29,25 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      # For the build attestation.
+      id-token: write
+      attestations: write
     outputs:
       sha256: ${{ steps.pack.outputs.sha256 }}
     steps:
-      # On a release event the default ref is the release's tag.
-      - uses: actions/checkout@v7
+      # The commit the release's tag named when it was published, with
+      # main's history for the check below.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      # Only a release made from main is packed.
+      - name: Require a release tag on main
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: .github/scripts/require-release-tag.sh
       - name: Pack the recipe
         id: pack
         run: |
@@ -56,12 +73,19 @@ jobs:
           for needed in site.yml autoinstall.yml inventory.ini group_vars/all.yml requirements.yml README.md; do
             grep -qx "$name/$needed" listing.txt || { echo "::error::The archive has no $needed."; exit 1; }
           done
+      # Records that this workflow, from this tag, packed this archive. The
+      # installer's Pin box recipe workflow checks it before it moves the pin.
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: nucarium-box-*.tar.gz
+      # Without --clobber: an asset already on the release stays as it is,
+      # and this step fails.
       - name: Attach it to the release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           name="nucarium-box-${TAG#v}"
-          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber "$name.tar.gz" "$name.tar.gz.sha256"
+          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" "$name.tar.gz" "$name.tar.gz.sha256"
 
   # Tells nucarium/nucarium, where the installer at nucarium.sh is kept, the
   # version and the archive's checksum. Its Pin box recipe workflow checks
@@ -71,17 +95,20 @@ jobs:
   announce:
     needs: package
     runs-on: ubuntu-latest
+    environment: release
     env:
       SHA256: ${{ needs.package.outputs.sha256 }}
     steps:
+      # Enough to send that one repository a message, and nothing else.
       - name: Generate Robot App token for the installer's repository
-        uses: actions/create-github-app-token@v3
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         id: app-token
         with:
           app-id: ${{ secrets.GH_APP_ID }}
           private-key: ${{ secrets.GH_PRIVATE_KEY }}
           owner: nucarium
           repositories: nucarium
+          permission-contents: write
       - name: Tell the installer
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
