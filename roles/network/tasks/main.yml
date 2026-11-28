@@ -1,16 +1,9 @@
 ---
 # Tailscale from its own package source, signed with the key pinned in
-# vars/main.yml, as Ubuntu's own packages are. The install script an earlier
-# copy ran wrote the source below as a one-line file with a key that nothing
-# checked; both are removed, as apt warns about a source it finds twice.
-- name: Remove the Tailscale package source the install script wrote
-  ansible.builtin.file:
-    path: "{{ item }}"
-    state: absent
-  loop:
-    - /etc/apt/sources.list.d/tailscale.list
-    - /usr/share/keyrings/tailscale-archive-keyring.gpg
-
+# vars/main.yml, as Ubuntu's own packages are. The source stays a one-line
+# tailscale.list: tailscale update (and --auto-update) reads and rewrites
+# that exact file. The key the install script left in /usr/share/keyrings,
+# which nothing checked, is removed once the source no longer names it.
 - name: Create the keyring folder
   ansible.builtin.file:
     path: /etc/apt/keyrings
@@ -26,15 +19,20 @@
     base_keyring_fingerprints: "{{ network_tailscale_key_fingerprints }}"
 
 - name: Add the Tailscale package source
-  ansible.builtin.deb822_repository:
-    name: tailscale
-    types: deb
-    uris: https://pkgs.tailscale.com/stable/ubuntu
-    suites: "{{ ansible_facts.distribution_release }}"
-    components: main
-    architectures: "{{ nucarium_arch.deb }}"
-    signed_by: /etc/apt/keyrings/tailscale-archive-keyring.gpg
+  ansible.builtin.copy:
+    dest: /etc/apt/sources.list.d/tailscale.list
+    content: |
+      # Written by the Nucarium recipe.
+      deb [arch={{ nucarium_arch.deb }} signed-by=/etc/apt/keyrings/tailscale-archive-keyring.gpg] https://pkgs.tailscale.com/stable/ubuntu {{ ansible_facts.distribution_release }} main
+    owner: root
+    group: root
+    mode: "0644"
   register: network_tailscale_source
+
+- name: Remove the key the Tailscale install script left
+  ansible.builtin.file:
+    path: /usr/share/keyrings/tailscale-archive-keyring.gpg
+    state: absent
 
 - name: Install Tailscale
   ansible.builtin.apt:
