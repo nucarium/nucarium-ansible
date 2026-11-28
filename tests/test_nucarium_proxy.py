@@ -442,9 +442,29 @@ class PrivateRefusals(AddonCase):
         self.write(rules("full", allow=[]))
         self.assertIn("private", self.through("db.example.com", 5432))
 
+    def test_local_use_nat64_is_private_whatever_its_low_bits(self):
+        # 64:ff9b:1::/48 is for a network's own NAT64 (RFC 8215), with the
+        # IPv4 address anywhere RFC 6052 allows: this one holds 10.0.0.5
+        # after a /48 prefix, and its last 32 bits read as 8.8.8.8.
+        for mode in ("limited", "full"):
+            self.write(rules(mode))
+            for host in ("[64:ff9b:1:a00:0:500:808:808]", "[64:ff9b:1::808:808]"):
+                with self.subTest(mode=mode, host=host):
+                    self.assertEqual(self.connect(host).status_code, 403)
+                    self.assertIn("private", self.server(host).error)
+            self.answers["bucket.example.com"] = [["64:ff9b:1:a00:0:500:808:808"]]
+            with self.subTest(mode=mode, host="bucket.example.com"):
+                self.assertIn("private", self.through("bucket.example.com"))
+
+    def test_a_local_use_nat64_address_the_list_names_is_reached(self):
+        self.write(rules("limited", allow=ALLOW + ["[64:ff9b:1:a00:0:500:808:808]:5432"]))
+        self.assertEqual(self.through("[64:ff9b:1:a00:0:500:808:808]", 5432), ("64:ff9b:1:a00:0:500:808:808", 5432))
+
     def test_public_addresses_still_pass(self):
         self.write(rules("full"))
-        for host in (PUBLIC, "8.8.8.8", "[2001:db8::1]", "100.128.0.1", "172.32.0.1", "11.0.0.1"):
+        # The well-known NAT64 prefix holds the IPv4 address in its last 32
+        # bits: 8.8.8.8 here.
+        for host in (PUBLIC, "8.8.8.8", "[2001:db8::1]", "100.128.0.1", "172.32.0.1", "11.0.0.1", "[64:ff9b::808:808]"):
             with self.subTest(host=host):
                 self.assertEqual(self.through(host), (host.strip("[]"), 443))
 

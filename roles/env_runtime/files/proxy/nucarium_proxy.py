@@ -28,7 +28,7 @@ looked up once, as the proxy connects, refused when any address it has is
 one of those, and otherwise connected to at the first address that lookup
 gave, so that a second answer to the same name never decides where the
 connection goes. An address that holds an IPv4 address (IPv4-mapped,
-NAT64, 6to4) is judged by that one too. The box's addresses are in a second file the recipe
+well-known NAT64, 6to4) is judged by that one too. The box's addresses are in a second file the recipe
 writes, box.json, {"addresses": [...]}; the gateways the proxy reads from
 its own routing table. That file is read again when it changes too, and
 while it cannot be read the proxy refuses everything.
@@ -77,7 +77,9 @@ NEVER = tuple(
 # (RFC 1918 and fc00::/7, which holds the tailnet's IPv6 range), shared
 # address space (100.64.0.0/10, which holds the tailnet's IPv4 range),
 # IETF protocol assignments, benchmarking, multicast, reserved and
-# broadcast, and site-local IPv6.
+# broadcast, site-local IPv6, and the prefix for a network's own NAT64
+# (64:ff9b:1::/48), which may hold an IPv4 address at any of the places
+# RFC 6052 allows, so it cannot be read back.
 PRIVATE = tuple(
     ipaddress.ip_network(net)
     for net in (
@@ -92,9 +94,12 @@ PRIVATE = tuple(
         "fc00::/7",
         "fec0::/10",
         "ff00::/8",
+        "64:ff9b:1::/48",
     )
 )
-NAT64 = (ipaddress.ip_network("64:ff9b::/96"), ipaddress.ip_network("64:ff9b:1::/48"))
+# The well-known NAT64 prefix, which holds the IPv4 address in its last 32
+# bits.
+NAT64 = ipaddress.ip_network("64:ff9b::/96")
 # The most addresses box.json may list.
 BOX_MAX = 4096
 # How long a name may take to look up before the connection is refused.
@@ -156,15 +161,15 @@ def address(host):
 
 
 def forms(ip):
-    """ip, and the IPv4 address an IPv6 one holds: IPv4-mapped, NAT64 and
-    6to4."""
+    """ip, and the IPv4 address an IPv6 one holds: IPv4-mapped, well-known
+    NAT64 and 6to4."""
     found = [ip]
     if ip.version == 6:
         if ip.ipv4_mapped is not None:
             found.append(ip.ipv4_mapped)
         if ip.sixtofour is not None:
             found.append(ip.sixtofour)
-        if any(ip in net for net in NAT64):
+        if ip in NAT64:
             found.append(ipaddress.IPv4Address(int(ip) & 0xFFFFFFFF))
     return found
 
