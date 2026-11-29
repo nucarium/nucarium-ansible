@@ -483,9 +483,9 @@ grub_password_required: true
 # nucleate_sha256 for x86_64, nucleate_sha256_aarch64 for aarch64 (arm64).
 # A box downloads its own architecture's archive and refuses it unless it
 # matches. Change all three together.
-nucleate_version: "0.17.2"
-nucleate_sha256: "38b1c8fa9ea4cdfeebff03bbdc2af3cb3c862220511a6bf0a0a9f4aff2cb2e38"
-nucleate_sha256_aarch64: "3888d41867161d746d987aaa8d1ddbbeb719d7db5b989a7120f347ef4c7d1bc4"
+nucleate_version: "0.17.3"
+nucleate_sha256: "7b6ee3fc319d07c00d0eb0ee09e4632087a028c8c933f2a5d6e9c78c421bc893"
+nucleate_sha256_aarch64: "4aded230adc7d53d1060c4fae0f5a45150f23a621301af8b4041b204671aa009"
 
 # For testing a build of your own: the path, on your workstation, of a
 # .tar.gz holding the two binaries, nucleate and nucleated, at its top level.
