@@ -4,6 +4,42 @@ Every change to the settings in `group_vars/all.yml` and `inventory.ini` is
 listed here, because the installer at `nucarium.sh` and your own copy of those
 two files both depend on their names.
 
+## Tools allowed without asking, and settings that survive a new release
+
+This entry has no version number of its own: the release that carries it is
+numbered when it is published.
+
+An environment or a setup can list Claude Code permission rules its
+sessions may use without asking, which before needed an edit to the
+recipe's own files. And the README now says how to move to a newer
+release, and where a box on Wi-Fi keeps its connection settings so that a
+new release does not lose them.
+
+### Settings added
+
+| Setting | Default | What it is |
+|---|---|---|
+| `allowed_tools` on an environment or a setup | none | Claude Code permission rules, one per line, added after `mcp__nucleate` to `permissions.allow` in the login's `settings.json`: an MCP server's tools (`mcp__<server>` or `mcp__<server>__<tool>`, which may end in `*`) or a tool with what of it, as `Bash(npm run test:*)` or `WebFetch(domain:docs.example.com)`. On the host and in a container. The deny rules there still win, and on the host the sandbox still holds. The playbook refuses anything that is not a list of such rules. |
+
+No setting is renamed or removed. If you added `allowed_tools` to a copy of
+the recipe by hand, delete your edits to `roles/claude/templates/settings.json.j2`,
+`tasks/check-environments.yml` and `tasks/expand-setups.yml`: the key works
+the same way here.
+
+### Roles and tags
+
+| Role | What changed |
+|---|---|
+| `claude` | Writes each environment's `allowed_tools` into its login's `settings.json`. Run `--tags claude`; new sessions have them. |
+
+### Connection settings in `inventory.ini`
+
+Nothing changes in `ansible.cfg`. If you edited yours for a box on a slow or
+unreliable link (`timeout`, `retries`, `ssh_args`), put the same values on
+the box's line in `inventory.ini` as `ansible_ssh_timeout`,
+`ansible_ssh_retries` and `ansible_ssh_args` (the comment there has an
+example), and use the release's `ansible.cfg` as it is.
+
 ## Docker in a container environment
 
 This entry has no version number of its own: the release that carries it is

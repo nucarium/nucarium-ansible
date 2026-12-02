@@ -6,6 +6,10 @@ render_expected_container_envs: [acme-alice, tools-alice, acme-bob]
 # The environments with Docker's API: each of setup tools's logins.
 render_expected_docker_envs: [tools-alice]
 
+# Each settings file's permissions.allow, where it is more than nucleate's.
+render_expected_allow:
+  tools-alice: [mcp__nucleate, "mcp__claude_ai_Example__*"]
+
 render_expected_secrets:
   acme-alice:
     - Secret=nucarium-env-acme-alice-github-token,type=env,target=GITHUB_TOKEN

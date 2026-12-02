@@ -115,6 +115,8 @@ refuse() {
 refuse 'runtime is "docker", and must be host or container' '{"name": "main", "runtime": "docker"}'
 refuse 'network is "open", and must be none, limited or full' '{"name": "main", "network": "open"}'
 refuse 'docker needs runtime: container, and runtime is host' '{"name": "main", "docker": true}'
+refuse 'allowed_tools is a list of Claude Code permission rules' '{"name": "main", "allowed_tools": "mcp__example"}'
+refuse 'allowed_tools has entries that are not a permission rule' '{"name": "main", "allowed_tools": ["mcp__ok", "not a rule", "Bash(oops"]}'
 refuse 'docker is true or false, and is yes' '{"name": "second", "runtime": "container", "config_dir": "/home/agent/.claude-second", "docker": "yes"}'
 refuse 'secret_variables has names the container sets itself: DOCKER_HOST' '{"name": "second", "runtime": "container", "config_dir": "/home/agent/.claude-second", "docker": true, "secret_variables": ["DOCKER_HOST"]}'
 refuse 'runtime is container, which needs nucleate 0.7.0 or later, and nucleate_version is 0.6.0' '{"name": "second", "runtime": "container", "config_dir": "/home/agent/.claude-second"}' 0.6.0

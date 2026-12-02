@@ -20,7 +20,7 @@
     setups_name: '^[a-z0-9][a-z0-9-]*$'
     # The keys a setup may have: an environment's, less what belongs to the
     # login or is worked out for each pair.
-    setups_known_keys: [name, runtime, network, allowed_hosts, variables, setup_script, repos, secret_variables, github, start_script, docker]
+    setups_known_keys: [name, runtime, network, allowed_hosts, variables, setup_script, repos, secret_variables, github, start_script, docker, allowed_tools]
     setups_login_keys: [name, capacity, setups]
     setups_list: "{{ setups if setups is defined and setups is sequence and setups is not string and setups is not mapping else [] }}"
     logins_list: "{{ logins if logins is defined and logins is sequence and logins is not string and logins is not mapping else [] }}"
@@ -74,7 +74,7 @@
   ansible.builtin.assert:
     that: setups[item.0][item.1] | default('') | to_json | length > 0
     quiet: true
-  loop: "{{ range(setups | length) | product(['setup_script', 'start_script', 'variables', 'allowed_hosts', 'network', 'runtime', 'repos', 'secret_variables', 'github']) | list }}"
+  loop: "{{ range(setups | length) | product(['setup_script', 'start_script', 'variables', 'allowed_hosts', 'network', 'runtime', 'repos', 'secret_variables', 'github', 'allowed_tools']) | list }}"
   loop_control:
     label: "{{ setups[item.0].name }}: {{ item.1 }}"
   register: setups_templated

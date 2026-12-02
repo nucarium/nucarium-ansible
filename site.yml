@@ -41,6 +41,9 @@
     env_secret_variables: "{{ env.secret_variables | default([], true) }}"
     env_github: "{{ env.github | default({}, true) }}"
     env_start_script: "{{ env.start_script | default('', true) }}"
+    # The Claude Code permission rules its sessions may use without asking,
+    # beside nucleate's MCP server (allowed_tools).
+    env_allowed_tools: "{{ env.allowed_tools | default([], true) }}"
     # Whether its container has a Docker-compatible API (docker: true).
     env_docker: "{{ env.docker | default(false) is sameas true }}"
     env_box_dir: "{{ nucarium_env_box_dir if env_github else nucarium_box_dir }}"

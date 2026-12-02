@@ -118,6 +118,16 @@ github_app_token_permissions:
 #               needs its own, for example /home/agent/.claude-second.
 #   capacity    The most sessions this environment runs at once. Left out,
 #               it is 12, which suits 64 GB.
+#   allowed_tools  Claude Code permission rules its sessions may use without
+#               asking, one per line, on top of nucleate's MCP server, which
+#               every environment has: an MCP server's tools
+#               (mcp__<server>, or mcp__<server>__<tool>), or a tool with
+#               what of it, as in Bash(npm run test:*) or
+#               WebFetch(domain:docs.example.com). Left out, none. They are
+#               the permissions.allow of the login's settings.json, which a
+#               session cannot change; the deny rules there still win, and
+#               on the host the sandbox still holds. Changing it needs
+#               `--tags claude`; new sessions have it.
 #   runtime     host or container. Left out, it is host: the agent server
 #               and its sessions run on the box as the agent user, in
 #               Claude Code's sandbox, as described here. container runs
@@ -346,8 +356,8 @@ environments:
 #             and hyphens) and any of the keys an environment takes, other
 #             than name, config_dir and capacity: runtime, network,
 #             allowed_hosts, variables, setup_script, repos,
-#             secret_variables, github, start_script and docker, with the
-#             same meaning and the same rules.
+#             secret_variables, github, start_script, docker and
+#             allowed_tools, with the same meaning and the same rules.
 #   logins    The Claude logins. Each has a name, a capacity if not 12, and
 #             setups: the setups it joins, at least one.
 #
