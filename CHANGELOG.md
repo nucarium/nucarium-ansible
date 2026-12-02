@@ -4,6 +4,31 @@ Every change to the settings in `group_vars/all.yml` and `inventory.ini` is
 listed here, because the installer at `nucarium.sh` and your own copy of those
 two files both depend on their names.
 
+## Container environments' agent servers start again
+
+This entry has no version number of its own: the release that carries it is
+numbered when it is published.
+
+Since the security review of 29 November, the agent server of every
+container environment stopped with status 1 a moment after it started, so
+the container ended and its unit gave up after five tries. A container
+that was already running kept going; one that started again, by itself
+after its server went idle or because a run or an operator restarted it,
+did not come back. The step that takes every MCP server but nucleate's out
+of the login's `.claude.json` stopped the server when it succeeded rather
+than when it failed (bash read `python3 ... || echo ... && exit 1` as
+`(python3 ... || echo ...) && exit 1`).
+
+### Settings
+
+No setting is added, renamed or removed.
+
+### Roles and tags
+
+| Role | What changed |
+|---|---|
+| `agent_servers` | `~agent/.local/bin/agent-server` carries on after the step, and stops with its message only when the step fails. Run `--tags agent_servers`; then start any container environment whose unit gave up: `systemctl --user reset-failed agent-env-<name>.service` and `systemctl --user start agent-env-<name>.service`, as `agent`. Containers still running are not restarted. |
+
 ## Tools allowed without asking, and settings that survive a new release
 
 This entry has no version number of its own: the release that carries it is

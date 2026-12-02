@@ -104,7 +104,10 @@ fi
 # registered below; one a session adds lasts until the server's next start.
 if [ "${AGENT_SERVER_RUNTIME:-host}" = container ]; then
   nucleate=$(command -v nucleate)
-  python3 - "${CLAUDE_CONFIG_DIR:?set by the unit}/.claude.json" "$nucleate" << 'MCP' ||
+  # As an if, not python3 ... || echo ... && exit 1, which bash reads as
+  # (python3 ... || echo ...) && exit 1 and so stops the server when the step
+  # succeeds.
+  if ! python3 - "${CLAUDE_CONFIG_DIR:?set by the unit}/.claude.json" "$nucleate" << 'MCP'
 import json, os, sys
 
 path, nucleate = sys.argv[1], sys.argv[2]
@@ -131,7 +134,10 @@ if changed:
     os.chmod(tmp, mode)
     os.replace(tmp, path)
 MCP
-    echo "Could not check the MCP servers in this login's .claude.json, so the server does not start." && exit 1
+  then
+    echo "Could not check the MCP servers in this login's .claude.json, so the server does not start."
+    exit 1
+  fi
 fi
 
 # nucleate's MCP server, for the login in user scope, as the playbook
