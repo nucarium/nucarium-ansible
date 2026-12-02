@@ -530,8 +530,20 @@ environment, and `<box-ip>` an address of the box. Steps 1 and 7 are as
    ```bash
    sysctl -n kernel.apparmor_restrict_unprivileged_userns
    sudo aa-status | grep nucarium-docker-unshare
+   getfattr -n security.nucarium /usr/local/lib/nucarium-docker/unshare
    podman exec agent-env-<env> grep CapEff /proc/1/status
    podman exec agent-env-<env> docker info --format '{{.Host.Security.Rootless}}'
+   ```
+
+   Then that only the box's own copy gets the profile: a binary put at the
+   same path inside a container without `docker` (`<plain>`), and a copy
+   elsewhere in `<env>`, must both fail with `Operation not permitted` (on
+   a box where the first line printed `1`):
+
+   ```bash
+   podman exec agent-env-<plain> sh -c 'mkdir -p /usr/local/lib/nucarium-docker && cp /usr/bin/unshare /usr/local/lib/nucarium-docker/unshare &&
+     /usr/local/lib/nucarium-docker/unshare --user --mount sh -c "mount -t tmpfs none /mnt && echo NOT REFUSED"; rm -rf /usr/local/lib/nucarium-docker'
+   podman exec agent-env-<env> sh -c 'cp /usr/local/lib/nucarium-docker/unshare /tmp/u && /tmp/u --user --mount sh -c "mount -t tmpfs none /mnt && echo NOT REFUSED"; rm -f /tmp/u'
    ```
 
 2. testcontainers. Save as `test_docker_fixture.py` and run it; expect

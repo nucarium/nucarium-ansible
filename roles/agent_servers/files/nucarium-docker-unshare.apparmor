@@ -2,13 +2,20 @@
 # environment with docker: true runs Podman's API (agent-env-docker), which
 # Ubuntu otherwise keeps from every unconfined process that lacks
 # CAP_SYS_ADMIN (kernel.apparmor_restrict_unprivileged_userns): the
-# processes in a rootless container are such processes. Only root and the
-# agent user may run it on the host (the agent_servers role sets its mode),
-# and only those containers mount it, at the same path, so the profile
-# attaches however the path is resolved.
+# processes in a rootless container are such processes.
+#
+# It attaches to that path only when the file also has the extended
+# attribute security.nucarium=docker-unshare, which the agent_servers role
+# sets on the box's copy. A security.* attribute needs CAP_SYS_ADMIN in the
+# box's own user namespace to set, which nothing in a container has, so a
+# session in any container, with docker or without, that puts a binary of
+# its own at this path inside its container gets nothing from this profile;
+# and a copy made with cp loses the attribute. Only root and the agent user
+# may run the box's copy (the role sets its mode), and only containers with
+# docker: true mount it.
 abi <abi/4.0>,
 include <tunables/global>
-profile nucarium-docker-unshare /usr/local/lib/nucarium-docker/unshare flags=(unconfined) {
+profile nucarium-docker-unshare /usr/local/lib/nucarium-docker/unshare xattrs=(security.nucarium=docker-unshare) flags=(unconfined) {
   userns,
   include if exists <local/nucarium-docker-unshare>
 }

@@ -46,8 +46,12 @@
 # denies them to any unconfined process that makes one, and the processes
 # in a rootless container are unconfined. Like bwrap's (the users role),
 # only root and the agent user may run it on the host; only those
-# containers mount its folder. With no such environment, none of it is on
-# the box.
+# containers mount its folder. The profile attaches only to a file at that
+# path with an extended attribute that only root on the box can set, so a
+# binary a session puts at the same path inside any container is not it.
+# In a container with docker: true, it lets a session make namespaces it
+# could make anyway through the Docker API. With no such environment, none
+# of it is on the box.
 - name: The user namespaces of Docker's API in containers
   become: true
   vars:
@@ -78,6 +82,24 @@
         group: "{{ agent_servers_agent_group.stdout }}"
         mode: "0750"
       when: agent_servers_docker
+
+    # The attribute the profile attaches by (setfattr, from the attr
+    # package). A new copy is a new file without it, so it is set after.
+    - name: Install the tools that set extended attributes
+      ansible.builtin.apt:
+        name: attr
+        state: present
+      when: agent_servers_docker
+
+    - name: Mark the copy as the one the profile is for
+      community.general.xattr:
+        path: "{{ nucarium_docker_dir }}/unshare"
+        namespace: security
+        key: nucarium
+        value: docker-unshare
+        state: present
+      # In a dry run the copy above may not be there yet.
+      when: agent_servers_docker and not ansible_check_mode
 
     - name: Install its AppArmor profile
       ansible.builtin.copy:
