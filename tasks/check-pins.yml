@@ -1,0 +1,36 @@
+---
+# Which of the recipe's pinned versions (roles/pins/defaults/main.yml) the
+# settings hold at another value. An older settings file keeps the pins it
+# was written with, which would otherwise hold the box back from each new
+# release without a word. Says which, and what this release has, and changes
+# nothing. Imported by site.yml before anything is read or changed, and by
+# tests/render.yml.
+- name: Start with none held back
+  ansible.builtin.set_fact:
+    nucarium_held_pins: []
+
+- name: Find the pins the settings hold back
+  ansible.builtin.set_fact:
+    nucarium_held_pins: "{{ nucarium_held_pins + [{'name': item.key, 'set': nucarium_pin_used, 'release': item.value | string}] }}"
+  loop: "{{ nucarium_release_pins | dict2items }}"
+  loop_control:
+    label: "{{ item.key }}"
+  when: nucarium_pin_used != item.value | string
+  vars:
+    # The release's own file, beside site.yml, or one folder up for the tests.
+    nucarium_pins_file: >-
+      {{ playbook_dir ~ '/roles/pins/defaults/main.yml'
+      if (playbook_dir ~ '/roles/pins/defaults/main.yml') is exists
+      else playbook_dir ~ '/../roles/pins/defaults/main.yml' }}
+    nucarium_release_pins: "{{ lookup('ansible.builtin.file', nucarium_pins_file) | from_yaml }}"
+    nucarium_pin_used: "{{ lookup('ansible.builtin.vars', item.key, default=item.value) | string }}"
+
+- name: Say which pins the settings hold back
+  ansible.builtin.debug:
+    msg: >-
+      group_vars/all.yml sets
+      {% for p in nucarium_held_pins %}{{ p.name }} to {{ p.set }} (this release: {{ p.release }}){{ '' if loop.last else ', ' }}{% endfor %}.
+      The box gets your value. To follow this release and every later one,
+      delete {{ 'that line' if nucarium_held_pins | length == 1 else 'those lines' }} from your settings;
+      keep one only to hold the box at it.
+  when: nucarium_held_pins | length > 0

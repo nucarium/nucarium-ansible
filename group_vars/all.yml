@@ -508,51 +508,19 @@ grub_password_required: true
 # Tools on the box
 # ---------------------------------------------------------------------------
 
-# The release of nucleate (the workspace CLI) and nucleated (the box daemon)
-# to install, from github.com/nucarium/nucarium-cli, and the SHA-256 of each
-# of its Linux archives as published beside it on the releases page:
-# nucleate_sha256 for x86_64, nucleate_sha256_aarch64 for aarch64 (arm64).
-# A box downloads its own architecture's archive and refuses it unless it
-# matches. Change all three together.
-nucleate_version: "0.17.3"
-nucleate_sha256: "7b6ee3fc319d07c00d0eb0ee09e4632087a028c8c933f2a5d6e9c78c421bc893"
-nucleate_sha256_aarch64: "4aded230adc7d53d1060c4fae0f5a45150f23a621301af8b4041b204671aa009"
+# The versions of the tools the box installs (nucleate and nucleated, Go,
+# Node, Playwright, Chrome for Testing, Gradle and nvm) are the recipe's own,
+# in roles/pins/defaults/main.yml, and move with each release of it. To hold
+# one, or move it ahead, set it here under the same name: nucleate_version
+# with nucleate_sha256 and nucleate_sha256_aarch64 (the SHA-256 of each Linux
+# archive on its release page), playwright_version, or node_version (22 or
+# 24). The playbook says, as it starts, which ones you hold back.
 
 # For testing a build of your own: the path, on your workstation, of a
 # .tar.gz holding the two binaries, nucleate and nucleated, at its top level.
-# When set, it is installed instead of the release above and no checksum is
+# When set, it is installed instead of the pinned release and no checksum is
 # checked.
 nucleate_local_archive: ""
-
-# The Go and Node versions to install for the agents. Go downloads a newer
-# toolchain by itself when a repository asks for one.
-go_version: "1.27.1"
-node_version: "24"
-
-# The rest of what agents find on the box matches a Claude Code cloud session,
-# so nothing about the box surprises them (the cloud_parity role). Three
-# versions are pinned here:
-#
-#   playwright_version          The Playwright your repositories lock.
-#                               Its Chromium is installed in /opt/pw-browsers,
-#                               with the system libraries it needs. Agents
-#                               cannot download browsers themselves: like a
-#                               cloud session, the sandbox does not allow
-#                               Playwright's download hosts. A repository that
-#                               moves to another Playwright needs this changed
-#                               and `--tags cloud_parity` run.
-#   chrome_for_testing_version  Chrome for Testing at /usr/bin/google-chrome.
-#   gradle_version              Gradle, checked against its published sum.
-#
-# The base image of container environments (runtime: container) is built
-# from these same pins and go_version and node_version above, and has nvm
-# at the release nvm_version names, in /opt/nvm as a cloud session has it
-# (nothing sources it: the image's Node stays node_version's). After changing
-# one, `--tags env_runtime` builds it again.
-playwright_version: "1.63.0"
-chrome_for_testing_version: "153.0.8010.12"
-gradle_version: "8.14.3"
-nvm_version: "0.40.8"
 
 # Hosts sandboxed commands may reach beyond what a cloud session allows by
 # default (Claude Code's package-registry, GitHub and cloud-SDK list, kept in

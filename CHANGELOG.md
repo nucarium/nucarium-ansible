@@ -4,6 +4,34 @@ Every change to the settings in `group_vars/all.yml` and `inventory.ini` is
 listed here, because the installer at `nucarium.sh` and your own copy of those
 two files both depend on their names.
 
+## Tool versions that follow the release
+
+This entry has no version number of its own: the release that carries it is
+numbered when it is published.
+
+The versions of the tools a box installs are the release's own and move
+with it. Until now they were settings: a settings file carried across to a
+new release kept its old versions, so a box stayed on an older `nucleate`
+(and the rest) until someone edited it. Now they are defaults in
+`roles/pins/defaults/main.yml`; your settings name one only to hold it back
+or move it ahead, and the playbook says at the start of every run which ones
+your settings hold back.
+
+### Settings moved
+
+| Setting | Default | What to do |
+|---|---|---|
+| `nucleate_version`, `nucleate_sha256`, `nucleate_sha256_aarch64`, `go_version`, `node_version`, `playwright_version`, `chrome_for_testing_version`, `gradle_version`, `nvm_version` | This release's, in `roles/pins/defaults/main.yml` | Delete them from your `group_vars/all.yml`, unless you mean to hold one. Left in, each keeps the value you have and the box stays on it; the playbook names them as it starts. The same names still work as settings: `nucleate_version` with both checksums, `playwright_version`, or `node_version` (22 or 24). |
+
+No setting is renamed or removed.
+
+### Roles and tags
+
+| Role | What changed |
+|---|---|
+| `pins` (new) | Defaults only: the nine versions above. `site.yml` lists it first, for every tag. |
+| (all) | A run starts by saying which of them your settings set to another value than the release's, and what each is. It changes nothing. |
+
 ## Container environments' agent servers start again
 
 This entry has no version number of its own: the release that carries it is

@@ -1,6 +1,8 @@
 ---
 # Every rule of the default (production) profile applies. The two tasks that
-# need an exception carry a "noqa" comment and the reason beside them.
+# need an exception carry a "noqa" comment and the reason beside them. One
+# file is in .ansible-lint-ignore: the pins role's defaults keep the names of
+# the settings they stand in for (roles/pins/defaults/main.yml says why).
 exclude_paths:
   - .venv/
   - out/

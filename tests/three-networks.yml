@@ -130,3 +130,7 @@ render_expected_summaries:
 
 # Session names on, so both configurations are rendered with them.
 watch_session_names: true
+
+# nucleate_version above is held below the recipe's own pin, on purpose,
+# so the playbook names it as held back.
+render_expected_held_pins: [nucleate_version]
