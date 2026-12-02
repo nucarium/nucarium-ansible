@@ -41,6 +41,8 @@
     env_secret_variables: "{{ env.secret_variables | default([], true) }}"
     env_github: "{{ env.github | default({}, true) }}"
     env_start_script: "{{ env.start_script | default('', true) }}"
+    # Whether its container has a Docker-compatible API (docker: true).
+    env_docker: "{{ env.docker | default(false) is sameas true }}"
     env_box_dir: "{{ nucarium_env_box_dir if env_github else nucarium_box_dir }}"
     # The unit that runs its agent server: on the host, or in its container.
     env_unit: "{{ 'agent-env-' ~ env.name ~ '.service' if env_runtime == 'container' else 'agent-server@' ~ env.name ~ '.service' }}"

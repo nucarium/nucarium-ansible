@@ -15,6 +15,7 @@ shell_files="
   roles/agent_servers/files/agent-server-runtime
   roles/agent_servers/files/agent-env-start
   roles/agent_servers/files/agent-env-hold
+  roles/agent_servers/files/agent-env-docker
   roles/claude/files/session-env.sh
   roles/day2/files/agent-gc
   roles/env_setup/files/nucarium-env-setup
@@ -113,6 +114,9 @@ refuse() {
 }
 refuse 'runtime is "docker", and must be host or container' '{"name": "main", "runtime": "docker"}'
 refuse 'network is "open", and must be none, limited or full' '{"name": "main", "network": "open"}'
+refuse 'docker needs runtime: container, and runtime is host' '{"name": "main", "docker": true}'
+refuse 'docker is true or false, and is yes' '{"name": "second", "runtime": "container", "config_dir": "/home/agent/.claude-second", "docker": "yes"}'
+refuse 'secret_variables has names the container sets itself: DOCKER_HOST' '{"name": "second", "runtime": "container", "config_dir": "/home/agent/.claude-second", "docker": true, "secret_variables": ["DOCKER_HOST"]}'
 refuse 'runtime is container, which needs nucleate 0.7.0 or later, and nucleate_version is 0.6.0' '{"name": "second", "runtime": "container", "config_dir": "/home/agent/.claude-second"}' 0.6.0
 # A box whose nucleated does not read each container's own spool folder,
 # or has none: no container environment is set up there, and the message

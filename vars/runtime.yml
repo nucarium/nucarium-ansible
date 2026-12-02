@@ -4,6 +4,38 @@
 # The names of the environments that run in a container (runtime: container).
 nucarium_container_envs: "{{ environments | selectattr('runtime', 'defined') | selectattr('runtime', 'equalto', 'container') | map(attribute='name') | list }}"
 
+# The names of the container environments with a Docker-compatible API of
+# their own (docker: true; tasks/check-environments.yml refuses it on the
+# host). Each runs Podman's service inside its container, in a user
+# namespace of its own (agent-env-docker), and its unit has what that needs
+# (agent-env.container.j2).
+nucarium_docker_envs: >-
+  {{ environments | selectattr('name', 'in', nucarium_container_envs) | selectattr('docker', 'defined')
+  | selectattr('docker', 'sameas', true) | map(attribute='name') | list }}
+
+# What only those containers mount, root's, read-only, at the same path on
+# the host: a copy of util-linux's unshare that Ubuntu's AppArmor lets make
+# user namespaces (the agent_servers role), which agent-env-docker runs.
+# Only root and the agent user may run it on the host, as with bwrap.
+nucarium_docker_dir: /usr/local/lib/nucarium-docker
+
+# Where, in such a container, Docker's API listens, where Podman keeps the
+# inner images and containers (the named volume nucarium-docker-<name>, the
+# agent user's), and what every process there is told about it. Ryuk, which
+# testcontainers starts to clean up, needs a socket it can mount and a
+# privileged container; the service removes what a run left behind at the
+# container's next start instead. Inner containers publish their ports on
+# the environment's own localhost.
+nucarium_docker_socket: /run/docker.sock
+nucarium_docker_storage: /var/lib/nucarium-docker
+nucarium_docker_volume_prefix: nucarium-docker-
+nucarium_docker_env:
+  NUCARIUM_DOCKER: "1"
+  DOCKER_HOST: unix://{{ nucarium_docker_socket }}
+  CONTAINER_HOST: unix://{{ nucarium_docker_socket }}
+  TESTCONTAINERS_RYUK_DISABLED: "true"
+  TESTCONTAINERS_HOST_OVERRIDE: localhost
+
 # How messages name each environment: by its name, or, for one made from a
 # login and a setup (tasks/expand-setups.yml), by both, since its name is
 # worked out from theirs.

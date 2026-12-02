@@ -3,7 +3,8 @@
 # container and one on the host by name, an environment's own hosts,
 # variables whose values a careless quoting would break, and a setup script.
 # A second container environment, infra, has repositories of its own, one of
-# them github_org's written with its owner and one another owner's.
+# them github_org's written with its owner and one another owner's, and
+# Docker's API (docker: true).
 # main, on the host, has secret variables, one with a value a careless
 # quoting would break; no container environment here has secrets of its own.
 # A container environment needs a nucleate that checks git config.
@@ -58,12 +59,17 @@ environments:
   - name: infra
     config_dir: /home/agent/.claude-infra
     runtime: container
+    docker: true
     repos:
       - Your-Org/infra
       - other-org/modules
 
 # The environments that run in a container.
 render_expected_container_envs: [closed, infra]
+
+# The environments with Docker's API (docker: true): infra, on limited, where
+# images can be pulled; closed says nothing, which is false.
+render_expected_docker_envs: [infra]
 
 # The repositories each GitHub token names, by its file: the host's, then
 # each environment's own. Another owner's repository is in none.
