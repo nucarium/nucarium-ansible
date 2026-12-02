@@ -127,6 +127,7 @@ refuse 'allowed_tools is a list of Claude Code permission rules' '{"name": "main
 # SKILL.md, and a login has one folder per name.
 fixtures="$PWD/tests/fixtures"
 refuse 'skills is a list of skills, one per line' '{"name": "main", "skills": "alpha"}'
+refuse 'skills is a list of skills, one per line' '{"name": "main", "skills": {"alpha": true}}'
 refuse "skill $fixtures/skills/missing has no folder at $fixtures/skills/missing on this workstation" "{\"name\": \"main\", \"skills\": [\"$fixtures/skills/missing\"]}"
 refuse "skill $fixtures/skills/no-skill-md ($fixtures/skills/no-skill-md) has no SKILL.md" "{\"name\": \"main\", \"skills\": [\"$fixtures/skills/no-skill-md\"]}"
 refuse 'more than one skill is named alpha' "{\"name\": \"main\", \"skills\": [\"$fixtures/skills/alpha\", \"$fixtures/other/alpha\"]}"

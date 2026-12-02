@@ -15,8 +15,8 @@
     label: "{{ env.name }}"
   vars:
     nucarium_entries: >-
-      {{ (skills | default([], true) if skills | default([], true) is sequence and skills | default([], true) is not string else ['(skills is not a list)'])
-      + (env.skills | default([], true) if env.skills | default([], true) is sequence and env.skills | default([], true) is not string else ['(skills is not a list)']) }}
+      {{ (skills | default([], true) if skills | default([], true) is sequence and skills | default([], true) is not string and skills | default([], true) is not mapping else ['(skills is not a list)'])
+      + (env.skills | default([], true) if env.skills | default([], true) is sequence and env.skills | default([], true) is not string and env.skills | default([], true) is not mapping else ['(skills is not a list)']) }}
     nucarium_these: >-
       {% set ns = namespace(out=[]) %}
       {%- for entry in nucarium_entries %}
