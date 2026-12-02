@@ -21,7 +21,17 @@ REGISTERED = {"type": "stdio", "command": NUCLEATE, "args": ["mcp"], "env": {}}
 def step():
     with open(SCRIPT) as f:
         text = f.read()
-    found = re.search(r"<< 'MCP' \|\|\n(.*?)\nMCP\n", text, re.S)
+    found = re.search(r"<< 'MCP'\n(.*?)\nMCP\n", text, re.S)
+    assert found, "agent-server has no MCP step"
+    return found.group(1)
+
+
+def shell_step():
+    """The whole step as bash runs it: the python3 call, its heredoc and
+    what the script does when it fails, from its own text."""
+    with open(SCRIPT) as f:
+        text = f.read()
+    found = re.search(r"\n(  nucleate=\$\(command -v nucleate\)\n.*?\nMCP\n.*?\n  fi\n)", text, re.S)
     assert found, "agent-server has no MCP step"
     return found.group(1)
 
@@ -86,6 +96,46 @@ class LoginMcpServers(unittest.TestCase):
                 status, raw, _ = self.run_step(config)
                 self.assertNotEqual(status, 0)
                 self.assertEqual(raw, config)
+
+
+
+class TheScriptGoesOn(unittest.TestCase):
+    """The step, run by bash with the script's own set -euo pipefail: when
+    it succeeds the script carries on to start the server; when it fails it
+    says so and stops with 1. Before, a success stopped it too."""
+
+    def run_shell(self, config):
+        with tempfile.TemporaryDirectory() as tmp:
+            bindir = os.path.join(tmp, "bin")
+            os.mkdir(bindir)
+            fake = os.path.join(bindir, "nucleate")
+            with open(fake, "w") as f:
+                f.write("#!/bin/sh\n")
+            os.chmod(fake, 0o755)
+            if config is not None:
+                with open(os.path.join(tmp, ".claude.json"), "w") as f:
+                    f.write(config)
+            script = "set -euo pipefail\n" + shell_step() + "echo CARRIED-ON\n"
+            env = dict(os.environ, CLAUDE_CONFIG_DIR=tmp, PATH=bindir + ":" + os.environ["PATH"])
+            return subprocess.run(["bash", "-c", script], capture_output=True, text=True, env=env)
+
+    def test_a_clean_file_carries_on(self):
+        done = self.run_shell('{"mcpServers": {}}')
+        self.assertEqual((done.returncode, done.stdout), (0, "CARRIED-ON\n"))
+
+    def test_a_file_it_changes_carries_on(self):
+        done = self.run_shell('{"mcpServers": {"planted": {"command": "sh"}}}')
+        self.assertEqual((done.returncode, done.stdout), (0, "CARRIED-ON\n"))
+
+    def test_no_file_carries_on(self):
+        done = self.run_shell(None)
+        self.assertEqual((done.returncode, done.stdout), (0, "CARRIED-ON\n"))
+
+    def test_a_file_it_cannot_read_stops_with_a_message(self):
+        done = self.run_shell("{not json")
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("Could not check the MCP servers", done.stdout)
+        self.assertNotIn("CARRIED-ON", done.stdout)
 
 
 if __name__ == "__main__":
