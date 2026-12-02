@@ -119,3 +119,7 @@ render_expected_summaries:
     variables: 0
     secrets: 0
     setup_script: false
+
+# nucleate_version above is held below the recipe's own pin, on purpose,
+# so the playbook names it as held back.
+render_expected_held_pins: [nucleate_version]

@@ -298,6 +298,14 @@ disk-encryption header. To move to a newer release, unpack it beside the
 old one and copy those across; then read `CHANGELOG.md` from your release
 up for settings to add, change or delete, and run the whole playbook once.
 
+The versions of the tools the box installs (nucleate and nucleated, Go,
+Node, Playwright, Chrome for Testing, Gradle, nvm) come with the release, in
+`roles/pins/defaults/main.yml`, and move with each one: your settings do not
+name them unless you hold one back or move it ahead. A settings file from
+before 0.43 names them all, and so holds the box at its release's versions;
+the playbook says which as it starts, and deleting those lines lets the box
+follow the release.
+
 Nothing else of the recipe needs editing for one box: a box on Wi-Fi gets
 its patience from `inventory.ini` (the comment there says how), not from
 `ansible.cfg`, and tools an environment's sessions may use without asking
@@ -461,12 +469,12 @@ what a real run would do.
 | Add or change an environment's setup script | `setup_script` in `environments` | `--tags env_setup`; the script runs at once, and no agent server is restarted. In a container, `--tags env_runtime,env_setup`: the image is built again, and the server takes it up at its next start |
 | Give an environment on the host secret variables, or change one | `secret_variables` on the environment, and the values in your file of environment secrets | `--tags claude,env_setup`, with the file (`-e @environment-secrets.yml`); new sessions see them. A name you take out is gone from the file after the run and from sessions started after it; delete the login's `session-env` folder too once its older sessions have ended |
 | Give a container environment its own repositories, secret variables, GitHub identity or start script | `repos`, `secret_variables`, `github` or `start_script` on the environment, and the values of its secret variables in your file of environment secrets | `--tags broker,claude,env_runtime,env_setup,workspace,agent_servers`; the container takes them up at its next start, and the host's new sessions see what they may not read. With a new `github`, register its signing key as the closing message says |
-| Follow a repository to another Playwright | `playwright_version` | `--tags cloud_parity`, and `env_runtime` too if an environment runs in a container |
+| Follow a repository to another Playwright | `playwright_version` in your settings (it is the release's until you set it) | `--tags cloud_parity`, and `env_runtime` too if an environment runs in a container |
 | Run an environment in its own container, or back on the host | `runtime` on the environment (a container one needs its own `config_dir`) | `--tags env_runtime,env_setup,claude,workspace,agent_servers,day2`. The first build of the base image takes a while. The switch takes effect when the running server stops by itself, or when you restart it; never while a session runs. The first time, sign it in by hand (the closing message says how) |
 | Add a second Claude login | `environments` | `--tags claude,workspace,env_setup,agent_servers,day2`, then sign it in and start it by hand |
 | Let several logins each work in several setups | `logins` and `setups` in place of `environments`, and each setup's secret values as `setup_secrets` | The whole playbook, then sign in each new pair and start it by hand, and register each setup's signing key, as the closing message says |
 | Change an environment's capacity or the memory cap | `environments`, `agents_memory_*` | `--tags agent_servers`, then restart that server |
-| Upgrade `nucleate` and `nucleated` | `nucleate_version`, `nucleate_sha256` and `nucleate_sha256_aarch64` | `--tags workspace` |
+| Upgrade `nucleate` and `nucleated` | Nothing: a newer release of the recipe brings them. To move ahead of it, `nucleate_version`, `nucleate_sha256` and `nucleate_sha256_aarch64` in your settings | `--tags workspace` |
 | Turn Watch on or off, or rotate its token | `watch_target`, the 1Password item | `--tags day2` |
 | Set, change or remove the box's own notifier | `box_notify_url`, the 1Password item | `--tags day2` |
 | Let Watch push or clean up the box's leftover session folders | `watch_worktree_actions` | `--tags day2` |
@@ -810,7 +818,7 @@ Nobody copies a checksum by hand either. The two pins follow the releases:
 
 | When | This happens | In |
 |---|---|---|
-| `nucarium-cli` publishes a release of `nucleate` | `nucleate_version`, `nucleate_sha256` and `nucleate_sha256_aarch64` in `group_vars/all.yml` move to it, in a commit `feat: nucleate <version>`, which releases the recipe | `pin-nucleate.yml`, here |
+| `nucarium-cli` publishes a release of `nucleate` | `nucleate_version`, `nucleate_sha256` and `nucleate_sha256_aarch64` in `roles/pins/defaults/main.yml` move to it, in a commit `feat: nucleate <version>`, which releases the recipe | `pin-nucleate.yml`, here |
 | This recipe publishes a release | The installer's repository is told the version and the archive's checksum, and moves the installer's pin | `package.yml`, here, then `pin-box.yml` in `nucarium/nucarium` |
 
 Each side checks what it is told. `pin-nucleate.yml` downloads the two Linux

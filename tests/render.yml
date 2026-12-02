@@ -20,6 +20,8 @@
     - ../roles/env_runtime/vars/main.yml
     - ../roles/env_runtime/vars/proxy.yml
     - ../roles/agent_servers/vars/main.yml
+    # The release's pins, which site.yml has as role defaults.
+    - ../roles/pins/defaults/main.yml
     - ../vars/sandbox.yml
     - ../vars/runtime.yml
     - ../vars/architecture.yml
@@ -93,6 +95,17 @@
 
     - name: Check each environment's secret variables have values
       ansible.builtin.import_tasks: ../tasks/check-secret-variables.yml
+
+    - name: Say which pinned versions the settings hold back
+      ansible.builtin.import_tasks: ../tasks/check-pins.yml
+
+    - name: Check which pins are held back
+      ansible.builtin.assert:
+        that:
+          # Which ones, by name: their versions move with every release.
+          - nucarium_held_pins | map(attribute='name') | list == render_expected_held_pins | default([])
+          - nucarium_held_pins | rejectattr('set', 'ne', none) | list == []
+        quiet: true
 
     - name: Check the logins of container environments
       ansible.builtin.import_tasks: ../tasks/check-container-logins.yml

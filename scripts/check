@@ -50,6 +50,11 @@ ansible-playbook tests/render.yml -e @tests/own-identities.yml -e '{"environment
   "secrets": {"npm_token": "render-only", "environments": {"acme": {"GITHUB_TOKEN": "a", "TF_TOKEN": "b", "NODE_AUTH_TOKEN": "c"},
   "tools": {"API_KEY": "d"}, "docs": {"NODE_AUTH_TOKEN": "e"}}}}'
 
+echo "== settings that hold a pinned version back are named, and only those"
+ansible-playbook tests/render.yml -e nucleate_version=0.9.9 -e playwright_version=1.0.0 \
+  -e '{"render_expected_held_pins": ["nucleate_version", "playwright_version"]}' > /dev/null
+echo "named"
+
 echo "== logins and setups render the same files as their environments written by hand"
 ansible-playbook tests/render.yml -e @tests/logins-setups.yml -e @tests/logins-setups-expected.yml
 rm -rf out/render-pairs && cp -R out/render out/render-pairs
@@ -82,7 +87,7 @@ for machine in x86_64 aarch64; do
   ansible-playbook tests/render.yml -e nucarium_machine=$machine > /dev/null
   setting=nucleate_sha256
   [ $machine = aarch64 ] && setting=nucleate_sha256_aarch64
-  pinned=$(sed -n "s/^$setting: \"\(.*\)\"\$/\1/p" group_vars/all.yml)
+  pinned=$(sed -n "s/^$setting: \"\(.*\)\"\$/\1/p" roles/pins/defaults/main.yml)
   grep -qx "nucleate_url: .*/nucleate-v[^/]*-$machine-unknown-linux-musl[.]tar[.]gz" out/render/derived.txt
   grep -qx "nucleate_sha256: $pinned" out/render/derived.txt
   echo "$machine: its archive, and $setting"
@@ -99,7 +104,9 @@ echo "== refuse environments the recipe cannot set up"
 # that says what is wrong. A third argument is the nucleate_version to try
 # it with, 0.7.0 when there is none.
 refuse() {
-  if out=$(ansible-playbook tests/render.yml -e "{\"environments\": [$2]}" -e "nucleate_version=${3:-0.7.0}" 2>&1); then
+  # That nucleate_version is never the release's, so the run names it as held back.
+  if out=$(ansible-playbook tests/render.yml -e "{\"environments\": [$2]}" -e "nucleate_version=${3:-0.7.0}" \
+    -e '{"render_expected_held_pins": ["nucleate_version"]}' 2>&1); then
     echo "Accepted, but must be refused: $2"
     exit 1
   fi
@@ -236,7 +243,7 @@ refuse_secrets 'environment main: TF_TOKEN: the value has a NUL character in it'
 ansible-playbook tests/render.yml -e "$host" -e '{"environment_secrets": {"main": {"TF_TOKEN": "render-only-host-token"}}}' > /dev/null
 ansible-playbook tests/render.yml -e '{"environments": [{"name": "main", "secret_variables": ["TF_TOKEN"]}, {"name": "second", "config_dir": "/home/agent/.claude-second"},
   {"name": "third", "runtime": "container", "config_dir": "/home/agent/.claude-third"}], "environment_secrets": {"main": {"TF_TOKEN": "render-only-host-token"}},
-  "render_expected_container_envs": ["third"]}' -e nucleate_version=0.7.0 > /dev/null
+  "render_expected_container_envs": ["third"], "render_expected_held_pins": ["nucleate_version"]}' -e nucleate_version=0.7.0 > /dev/null
 ansible-playbook tests/render.yml -e '{"setups": [{"name": "infra", "secret_variables": ["TF_TOKEN"]}], "logins": [{"name": "alice", "setups": ["infra"]}, {"name": "bob", "setups": ["infra"]}],
   "setup_secrets": {"infra": {"TF_TOKEN": "render-only-host-token"}}}' > /dev/null
 echo "and with values, secret variables are taken on the host"

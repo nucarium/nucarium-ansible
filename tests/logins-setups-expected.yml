@@ -53,3 +53,7 @@ render_expected_summaries:
     secrets: 0
     setup_script: false
   acme-bob: *acme_summary
+
+# Both shapes hold nucleate_version below the recipe's own pin, on purpose,
+# so the playbook names it as held back.
+render_expected_held_pins: [nucleate_version]

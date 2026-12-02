@@ -11,7 +11,7 @@ name: Pin nucleate
 #      and checks their build attestations (required once the release pinned
 #      now has one);
 #   2. rewrites nucleate_version, nucleate_sha256 and nucleate_sha256_aarch64
-#      in group_vars/all.yml, those three lines and nothing else;
+#      in roles/pins/defaults/main.yml, those three lines and nothing else;
 #   3. commits that to main as "feat: nucleate X.Y.Z".
 #
 # The commit is a feat, so the push makes a minor release of the recipe, and
@@ -46,7 +46,7 @@ env:
   SHA256: ${{ github.event.client_payload.sha256.x86_64-unknown-linux-musl }}
   TARGET_AARCH64: aarch64-unknown-linux-musl
   SHA256_AARCH64: ${{ github.event.client_payload.sha256.aarch64-unknown-linux-musl }}
-  SETTINGS: group_vars/all.yml
+  SETTINGS: roles/pins/defaults/main.yml
 
 jobs:
   pin:

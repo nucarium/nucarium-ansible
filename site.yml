@@ -92,6 +92,10 @@
       ansible.builtin.import_tasks: tasks/check-retired-settings.yml
       tags: always
 
+    - name: Say which pinned versions the settings hold back
+      ansible.builtin.import_tasks: tasks/check-pins.yml
+      tags: always
+
     # Not the two references a Terraform token had, which a settings file
     # from an earlier copy may still hold: nothing uses them.
     - name: Read secrets from 1Password on the workstation
@@ -145,6 +149,11 @@
       tags: always
 
   roles:
+    # The versions of the tools the box installs, as defaults the settings
+    # can override (roles/pins/defaults/main.yml). Defaults only: every role
+    # and the checks above see them.
+    - role: pins
+      tags: always
     - role: base
       become: true
       tags: base

@@ -1,6 +1,6 @@
 """The downloads the box and the container environments' base image share
 are pinned to the same releases and checksums in both places, and every
-version group_vars/all.yml asks for has one.
+version roles/pins/defaults/main.yml asks for has one.
 
 The box's pins are in the roles' vars and defaults; the base image's are in
 its Containerfile, which builds without the roles.
@@ -40,7 +40,7 @@ def case_sums(step):
 
 class Pins(unittest.TestCase):
     def setUp(self):
-        self.settings = load("group_vars/all.yml")
+        self.settings = load("roles/pins/defaults/main.yml")
 
     def test_go(self):
         box = load("roles/toolchain/defaults/main.yml")["toolchain_go_sha256"]
