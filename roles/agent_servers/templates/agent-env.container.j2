@@ -79,6 +79,9 @@ Environment=AGENT_SERVER_COMMAND={{ agent_home }}/.local/bin/agent-server
 # The repositories its nucleus offers; the server clones any it lacks.
 Environment=AGENT_SERVER_REPOS=/etc/nucarium/environments/{{ env.name }}/repos
 Environment=AGENT_SERVER_NUCLEUS={{ env_nucleus }}
+# The MCP servers its login gets beside nucleate's, which the server
+# registers at every start (env_setup).
+Environment=AGENT_SERVER_MCP=/etc/nucarium/environments/{{ env.name }}/mcp-servers.json
 # The start script, run as root in the container before its server starts,
 # when there is one (env_setup).
 Environment=AGENT_SERVER_START=/etc/nucarium/environments/{{ env.name }}/start.sh

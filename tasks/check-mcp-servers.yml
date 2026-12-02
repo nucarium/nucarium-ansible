@@ -1,0 +1,84 @@
+---
+# The MCP servers each environment's login gets (mcp_servers in
+# group_vars/all.yml, and an environment's or setup's own, which takes the
+# place of the box's of the same name), each as Claude Code registers it:
+# {"type": "http" or "sse", "url": ..., "headers": {...}}. Stops, before
+# anything on the box changes, on an entry that is not a server, a name that
+# is nucleate's or appears twice in one list, a ${VAR} in a header or URL on
+# the host (where the agent server does not have the environment's secret
+# variables), or one in a container that is not the environment's own
+# variable or secret variable, and any other $ in them. Imported by site.yml
+# and by tests/render.yml. The env_setup role gives a container's agent
+# server the list (mcp-servers.json); the workspace role registers it for a
+# login on the host.
+- name: Work out each login's MCP servers
+  ansible.builtin.set_fact:
+    nucarium_env_mcp_servers: "{{ nucarium_env_mcp_servers | default({}) | combine({env.name: nucarium_these}) }}"
+    nucarium_mcp_entries: "{{ nucarium_mcp_entries | default({}) | combine({env.name: nucarium_box_list + nucarium_own_list}) }}"
+  loop: "{{ environments }}"
+  loop_control:
+    loop_var: env
+    label: "{{ env.name }}"
+  vars:
+    nucarium_box_list: "{{ mcp_servers | default([], true) if mcp_servers | default([], true) is sequence and mcp_servers | default([], true) is not string and mcp_servers | default([], true) is not mapping else ['(not a list)'] }}"
+    nucarium_own_list: "{{ env.mcp_servers | default([], true) if env.mcp_servers | default([], true) is sequence and env.mcp_servers | default([], true) is not string and env.mcp_servers | default([], true) is not mapping else ['(not a list)'] }}"
+    # The box's, then its own, by name: its own of a name takes the box's place.
+    nucarium_these: >-
+      {% set ns = namespace(out={}) %}
+      {%- for s in nucarium_box_list + nucarium_own_list if s is mapping and s.name is defined and s.url is defined %}
+        {%- set server = {'type': s.get('type', 'http'), 'url': s.url | string} %}
+        {%- if s.get('headers') is not none %}{% set server = server | combine({'headers': s.get('headers')}) %}{% endif %}
+        {%- set ns.out = ns.out | combine({s.name | string: server}) %}
+      {%- endfor %}
+      {{- ns.out }}
+
+- name: Stop on an MCP server that cannot be registered
+  ansible.builtin.fail:
+    msg: >-
+      group_vars/all.yml: {{ nucarium_mcp_problems | join('; ') }}. Nothing on the box has been changed.
+  when: nucarium_mcp_problems | length > 0
+  vars:
+    nucarium_mcp_name: '^[A-Za-z0-9][A-Za-z0-9_-]*$'
+    nucarium_mcp_keys: [name, url, type, headers]
+    nucarium_mcp_var: '\$\{([A-Za-z_][A-Za-z0-9_]*)\}'
+    nucarium_mcp_problems: >-
+      {% set ns = namespace(out=[]) %}
+      {%- for e in environments %}
+        {%- set label = nucarium_env_labels[e.name] | default('environment ' ~ e.name) %}
+        {%- set in_container = e.name in nucarium_container_envs %}
+        {%- set own = ((e.variables | default({}, true)).keys() | list if e.variables | default({}, true) is mapping else [])
+                      + (e.secret_variables | default([], true) | map('string') | list if e.secret_variables | default([], true) is sequence and e.secret_variables | default([], true) is not string else []) %}
+        {%- set entries = nucarium_mcp_entries[e.name] %}
+        {%- for s in entries %}
+          {%- if s == '(not a list)' %}
+            {%- set ns.out = ns.out + [label ~ ': mcp_servers is a list of servers, each with a name: and a url:'] %}
+          {%- elif s is not mapping or s.name is not defined or s.url is not defined %}
+            {%- set ns.out = ns.out + [label ~ ': an entry of mcp_servers is not a server with a name: and a url:'] %}
+          {%- else %}
+            {%- set n = s.name | string %}
+            {%- set unknown = s.keys() | map('string') | difference(nucarium_mcp_keys) | list %}
+            {%- if unknown %}{% set ns.out = ns.out + [label ~ ': MCP server ' ~ n ~ ' has keys the recipe does not know: ' ~ (unknown | join(', ')) ~ ' (it knows name, url, type and headers)'] %}{% endif %}
+            {%- if n is not match(nucarium_mcp_name) %}{% set ns.out = ns.out + [label ~ ': MCP server name ' ~ n ~ ' is not letters, digits, _ and -'] %}{% endif %}
+            {%- if n == 'nucleate' %}{% set ns.out = ns.out + [label ~ ': nucleate is the name of the MCP server every login has already'] %}{% endif %}
+            {%- if s.get('type', 'http') not in ['http', 'sse'] %}{% set ns.out = ns.out + [label ~ ': MCP server ' ~ n ~ ' has type ' ~ (s.get('type') | string) ~ ', and must be http or sse'] %}{% endif %}
+            {%- if s.url is not string or s.url is not match('^https?://[^\s"]+$') %}{% set ns.out = ns.out + [label ~ ': MCP server ' ~ n ~ ' has a url that is not an http(s):// address'] %}{% endif %}
+            {%- set h = s.get('headers') %}
+            {%- if h is not none and (h is not mapping or h.values() | reject('string') | list) %}{% set ns.out = ns.out + [label ~ ': MCP server ' ~ n ~ ' has headers that are not Name: value lines with quoted values'] %}{% endif %}
+            {%- set texts = [s.url | string] + ((h.values() | map('string') | list) if h is mapping else []) %}
+            {%- set refs = texts | map('regex_findall', nucarium_mcp_var) | flatten | unique | list %}
+            {%- if texts | map('regex_replace', nucarium_mcp_var, '') | select('search', '\$') | list %}
+              {%- set ns.out = ns.out + [label ~ ': MCP server ' ~ n ~ ' has a $ that is not ${NAME} in its url or headers'] %}
+            {%- elif refs and not in_container %}
+              {%- set ns.out = ns.out + [label ~ ': MCP server ' ~ n ~ ' uses ' ~ (refs | join(', ')) ~ ', and on the host the agent server does not have the environment' ~ "'" ~ 's variables: use OAuth (no Authorization header), or runtime: container'] %}
+            {%- elif refs | difference(own) %}
+              {%- set ns.out = ns.out + [label ~ ': MCP server ' ~ n ~ ' uses ' ~ (refs | difference(own) | join(', ')) ~ ', which ' ~ ('is not one of its' if refs | difference(own) | length == 1 else 'are not its') ~ ' variables or secret_variables'] %}
+            {%- endif %}
+          {%- endif %}
+        {%- endfor %}
+        {%- for list_name, list in [['the box', mcp_servers | default([], true)], ['its own', e.mcp_servers | default([], true)]] if list is sequence and list is not string and list is not mapping %}
+          {%- for n in list | select('mapping') | selectattr('name', 'defined') | map(attribute='name') | map('string') | community.general.counter | dict2items | selectattr('value', 'gt', 1) | map(attribute='key') %}
+            {%- set ns.out = ns.out + [label ~ ': ' ~ list_name ~ ' mcp_servers names ' ~ n ~ ' more than once'] %}
+          {%- endfor %}
+        {%- endfor %}
+      {%- endfor %}
+      {{- ns.out | unique }}

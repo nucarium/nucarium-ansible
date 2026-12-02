@@ -63,3 +63,10 @@ render_expected_skills:
   acme-alice: [alpha]
   tools-alice: [alpha, beta]
   acme-bob: [alpha]
+
+# Each login's MCP servers: setup tools's two, on one URL, each with its own
+# headers, which name the setup's secret variable and not its value.
+render_expected_mcp_servers:
+  tools-alice:
+    tools-api: {type: http, url: "https://api.example.com/mcp", headers: {Authorization: "Bearer ${API_KEY}"}}
+    tools-api-readonly: {type: http, url: "https://api.example.com/mcp", headers: {Authorization: "Bearer ${API_KEY}", X-Mode: read-only}}

@@ -164,6 +164,91 @@
       changed_when: true
       when: found.rc != 0 or (agent_home ~ '/.local/bin/nucleate mcp') not in found.stdout
 
+    # The MCP servers the settings give each login on the host (mcp_servers;
+    # tasks/check-mcp-servers.yml), in user scope beside nucleate's: each
+    # added, or replaced when its registration differs, with Claude Code's
+    # own command, so that nothing else in the login's .claude.json is
+    # touched. The names given are kept in .nucarium-mcp-servers in the
+    # login's folder, so that one taken off the settings is removed, and one
+    # added by hand is not. A container environment's agent server does the
+    # same inside its container, at every start.
+    - name: Read each host login's MCP servers
+      ansible.builtin.slurp:
+        src: "{{ agent_home ~ '/.claude.json' if env_config_dir == agent_home ~ '/.claude' else env_config_dir ~ '/.claude.json' }}"
+      loop: "{{ environments | rejectattr('name', 'in', nucarium_container_envs) | list }}"
+      loop_control:
+        loop_var: env
+        label: "{{ env.name }}"
+      register: workspace_mcp_config
+      failed_when: false
+
+    - name: Read which MCP servers the settings gave each host login
+      ansible.builtin.slurp:
+        src: "{{ env_config_dir }}/.nucarium-mcp-servers"
+      loop: "{{ environments | rejectattr('name', 'in', nucarium_container_envs) | list }}"
+      loop_control:
+        loop_var: env
+        label: "{{ env.name }}"
+      register: workspace_mcp_given
+      failed_when: false
+
+    # What to do for each: replace (one there that differs, taken out and
+    # added again), add, or remove (one the settings gave before and no
+    # longer list). Only a name an MCP server can have is taken from the
+    # record, so that a changed record cannot name anything else.
+    - name: Work out which MCP servers to add, replace or remove
+      ansible.builtin.set_fact:
+        workspace_mcp_changes: >-
+          {% set ns = namespace(out=[]) %}
+          {%- for r in workspace_mcp_config.results %}
+            {%- set e = r.env %}
+            {%- set current = ((r.content | b64decode | from_json).mcpServers | default({}, true)) if r.content is defined else {} %}
+            {%- set g = workspace_mcp_given.results | selectattr('env.name', 'equalto', e.name) | first %}
+            {%- set given = (g.content | b64decode | from_json) if g.content is defined else [] %}
+            {%- set wanted = nucarium_env_mcp_servers[e.name] | default({}) %}
+            {%- for name, server in wanted.items() if current[name] | default(none) != server %}
+              {%- set ns.out = ns.out + [{'env': e, 'name': name, 'remove': name in current, 'add': server}] %}
+            {%- endfor %}
+            {%- for name in given if name is string and name is match('^[A-Za-z0-9][A-Za-z0-9_-]*$') and name != 'nucleate' and name not in wanted and name in current %}
+              {%- set ns.out = ns.out + [{'env': e, 'name': name, 'remove': true, 'add': none}] %}
+            {%- endfor %}
+          {%- endfor %}
+          {{- ns.out }}
+
+    - name: Take out each MCP server to replace or remove
+      ansible.builtin.command:
+        argv: [claude, mcp, remove, --scope, user, "{{ change.name }}"]
+      environment: "{{ env_claude }}"
+      vars:
+        env: "{{ change.env }}"
+      loop: "{{ workspace_mcp_changes | selectattr('remove') | list }}"
+      loop_control:
+        loop_var: change
+        label: "{{ change.env.name }}: {{ change.name }}"
+      changed_when: true
+
+    - name: Add each MCP server the settings give
+      ansible.builtin.command:
+        argv: [claude, mcp, add-json, --scope, user, "{{ change.name }}", "{{ change.add | to_json }}"]
+      environment: "{{ env_claude }}"
+      vars:
+        env: "{{ change.env }}"
+      loop: "{{ workspace_mcp_changes | selectattr('add') | list }}"
+      loop_control:
+        loop_var: change
+        label: "{{ change.env.name }}: {{ change.name }}"
+      changed_when: true
+
+    - name: Record which MCP servers the settings gave each host login
+      ansible.builtin.copy:
+        content: "{{ nucarium_env_mcp_servers[env.name] | default({}) | list | to_json }}\n"
+        dest: "{{ env_config_dir }}/.nucarium-mcp-servers"
+        mode: "0644"
+      loop: "{{ environments | rejectattr('name', 'in', nucarium_container_envs) | list }}"
+      loop_control:
+        loop_var: env
+        label: "{{ env.name }}"
+
 # The host's nucleate config names the shared nucleus, and only that. With
 # no environment on the host, nothing on the box reads it (nucleated names
 # each nucleus itself), and one this playbook wrote before would name a

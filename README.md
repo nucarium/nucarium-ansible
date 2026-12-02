@@ -462,6 +462,7 @@ what a real run would do.
 | Allow agents another website | `sandbox_extra_allowed_domains` | `--tags claude` |
 | Let an environment's sessions use a tool without asking | `allowed_tools` on the environment or setup | `--tags claude`; new sessions have it |
 | Give every login a skill, or one environment or setup's logins | `skills` (and `skills_dir`), or `skills` on the environment or setup | `--tags claude`; new sessions have it |
+| Give every login an MCP server, or one environment or setup's logins | `mcp_servers`, or `mcp_servers` on the environment or setup (and its host in `allowed_hosts` on `limited`) | `--tags env_setup,workspace`; a container takes it up at its next start. One signed in by OAuth needs `/mcp` once in each login |
 | Give a container environment Docker's API | `docker: true` on the environment or setup | `--tags env_runtime,env_setup,agent_servers`; the container has it from its next start |
 | Run `podman` and `docker` without the sandbox | `podman_outside_sandbox: true` | `--tags claude`; new sessions see it |
 | Give sessions the packages token as `NODE_AUTH_TOKEN` | `npm_token_in_sessions: true` | `--tags claude`; new sessions see it |

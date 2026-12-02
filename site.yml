@@ -104,6 +104,10 @@
       ansible.builtin.import_tasks: tasks/check-skills.yml
       tags: always
 
+    - name: Check the MCP servers each login gets
+      ansible.builtin.import_tasks: tasks/check-mcp-servers.yml
+      tags: always
+
     # Not the two references a Terraform token had, which a settings file
     # from an earlier copy may still hold: nothing uses them.
     - name: Read secrets from 1Password on the workstation

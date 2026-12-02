@@ -67,6 +67,14 @@ environments:
     allowed_tools:
       - WebFetch(domain:docs.example.com)
     skills: [beta, alpha]
+    mcp_servers:
+      - name: docs
+        url: https://docs-internal.example.com/mcp
+      - name: tracker
+        type: sse
+        url: https://tracker.example.com/sse
+        headers:
+          X-Team: platform
     repos:
       - Your-Org/infra
       - other-org/modules
@@ -145,3 +153,16 @@ render_expected_skills:
   open: [alpha]
   closed: [alpha]
   infra: [alpha, beta]
+
+# MCP servers: docs for every login; infra's own docs takes its place there,
+# and infra adds one with no Authorization header, which signs in by OAuth.
+mcp_servers:
+  - name: docs
+    url: https://docs.example.com/mcp
+render_expected_mcp_servers:
+  main: &docs {docs: {type: http, url: "https://docs.example.com/mcp"}}
+  open: *docs
+  closed: *docs
+  infra:
+    docs: {type: http, url: "https://docs-internal.example.com/mcp"}
+    tracker: {type: sse, url: "https://tracker.example.com/sse", headers: {X-Team: platform}}

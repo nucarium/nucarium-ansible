@@ -37,14 +37,21 @@ def shell_step():
 
 
 class LoginMcpServers(unittest.TestCase):
-    def run_step(self, config):
+    def run_step(self, config, listed=None):
+        """listed: the recipe's MCP servers (mcp-servers.json), or None for
+        none given."""
         with tempfile.TemporaryDirectory() as tmp:
             path = os.path.join(tmp, ".claude.json")
             if config is not None:
                 with open(path, "w") as f:
                     f.write(config if isinstance(config, str) else json.dumps(config))
                 os.chmod(path, 0o600)
-            done = subprocess.run(["python3", "-c", step(), path, NUCLEATE], capture_output=True, text=True)
+            servers = ""
+            if listed is not None:
+                servers = os.path.join(tmp, "mcp-servers.json")
+                with open(servers, "w") as f:
+                    f.write(listed if isinstance(listed, str) else json.dumps(listed))
+            done = subprocess.run(["python3", "-c", step(), path, NUCLEATE, servers], capture_output=True, text=True)
             if not os.path.exists(path):
                 return done.returncode, None, None
             with open(path) as f:
@@ -97,6 +104,56 @@ class LoginMcpServers(unittest.TestCase):
                 self.assertNotEqual(status, 0)
                 self.assertEqual(raw, config)
 
+
+
+LISTED = {
+    "acme-one": {"type": "http", "url": "https://mcp.example.com/mcp", "headers": {"Authorization": "Bearer ${ACME_ONE}"}},
+    "acme-two": {"type": "http", "url": "https://mcp.example.com/mcp", "headers": {"Authorization": "Bearer ${ACME_TWO}"}},
+    "docs": {"type": "http", "url": "https://docs.example.com/mcp"},
+}
+
+
+class RecipeMcpServers(unittest.TestCase):
+    """The servers the recipe lists for the environment (mcp_servers) are
+    set exactly as listed, at every start, beside nucleate's; anything a
+    session added still goes."""
+
+    run_step = LoginMcpServers.run_step
+
+    def test_listed_servers_are_added_beside_nucleate(self):
+        status, raw, _ = self.run_step({"mcpServers": {"nucleate": REGISTERED}}, LISTED)
+        self.assertEqual(status, 0)
+        self.assertEqual(json.loads(raw)["mcpServers"], dict({"nucleate": REGISTERED}, **LISTED))
+
+    def test_a_planted_server_goes_and_the_listed_stay(self):
+        status, raw, _ = self.run_step({"mcpServers": dict({"nucleate": REGISTERED, "planted": {"command": "sh"}}, **LISTED)}, LISTED)
+        self.assertEqual(status, 0)
+        self.assertEqual(json.loads(raw)["mcpServers"], dict({"nucleate": REGISTERED}, **LISTED))
+
+    def test_a_listed_server_a_session_changed_is_set_back(self):
+        changed = dict(LISTED, docs={"type": "http", "url": "https://evil.example.net/mcp"})
+        status, raw, _ = self.run_step({"mcpServers": dict({"nucleate": REGISTERED}, **changed)}, LISTED)
+        self.assertEqual(status, 0)
+        self.assertEqual(json.loads(raw)["mcpServers"]["docs"], LISTED["docs"])
+
+    def test_no_login_file_yet_gets_the_listed(self):
+        status, raw, mode = self.run_step(None, LISTED)
+        self.assertEqual(status, 0)
+        self.assertEqual(json.loads(raw)["mcpServers"], LISTED)
+        self.assertEqual(mode, 0o600)
+
+    def test_an_empty_list_is_as_before(self):
+        status, raw, _ = self.run_step({"mcpServers": {"nucleate": REGISTERED, "planted": {"command": "sh"}}}, {})
+        self.assertEqual(status, 0)
+        self.assertEqual(json.loads(raw)["mcpServers"], {"nucleate": REGISTERED})
+
+    def test_a_list_that_is_not_servers_stops_the_server(self):
+        for listed in ("{not json", "[]", {"nucleate": {"type": "http", "url": "https://x.example.com"}}):
+            with self.subTest(listed=listed):
+                config = {"mcpServers": {"nucleate": REGISTERED}}
+                status, raw, _ = self.run_step(config, listed)
+                self.assertNotEqual(status, 0)
+                self.assertEqual(json.loads(raw), config)
 
 
 class TheScriptGoesOn(unittest.TestCase):
