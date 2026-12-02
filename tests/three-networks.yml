@@ -40,6 +40,10 @@ environments:
     secret_variables:
       - API_TOKEN
       - DEPLOY_KEY
+    allowed_tools:
+      - mcp__claude_ai_Example
+      - Bash(npm run test:*)
+      - mcp__nucleate
   - name: open
     config_dir: /home/agent/.claude-open
     runtime: host
@@ -60,6 +64,8 @@ environments:
     config_dir: /home/agent/.claude-infra
     runtime: container
     docker: true
+    allowed_tools:
+      - WebFetch(domain:docs.example.com)
     repos:
       - Your-Org/infra
       - other-org/modules
@@ -70,6 +76,13 @@ render_expected_container_envs: [closed, infra]
 # The environments with Docker's API (docker: true): infra, on limited, where
 # images can be pulled; closed says nothing, which is false.
 render_expected_docker_envs: [infra]
+
+# Each settings file's permissions.allow: nucleate's, then allowed_tools in
+# order, once each (main lists nucleate's again). The others have nucleate's
+# alone.
+render_expected_allow:
+  main: [mcp__nucleate, mcp__claude_ai_Example, "Bash(npm run test:*)"]
+  infra: [mcp__nucleate, "WebFetch(domain:docs.example.com)"]
 
 # The repositories each GitHub token names, by its file: the host's, then
 # each environment's own. Another owner's repository is in none.

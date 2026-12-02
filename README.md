@@ -289,6 +289,21 @@ it into the same Python that Ansible uses: on a Mac,
 `"$(brew --prefix ansible)/libexec/bin/python" -m pip install passlib`; with
 pipx, `pipx inject ansible passlib`.
 
+### A newer release
+
+Everything of yours lives in files a release does not ship: the two
+settings files (`group_vars/all.yml` and `inventory.ini`), your files of
+secrets, and `out/`, where the playbook keeps the box's signing keys and the
+disk-encryption header. To move to a newer release, unpack it beside the
+old one and copy those across; then read `CHANGELOG.md` from your release
+up for settings to add, change or delete, and run the whole playbook once.
+
+Nothing else of the recipe needs editing for one box: a box on Wi-Fi gets
+its patience from `inventory.ini` (the comment there says how), not from
+`ansible.cfg`, and tools an environment's sessions may use without asking
+are its `allowed_tools`. A change you make to the recipe's own files is
+lost at the next release.
+
 ## The order of work
 
 1. **Prepare.** Create the Tailscale tag and auth key, the GitHub App and the
@@ -437,6 +452,8 @@ what a real run would do.
 | Make another repository available | `repos` (and the GitHub App's selected repositories) | `--tags broker,workspace`: the broker's tokens name each repository, so it comes first |
 | Change what the GitHub App's tokens may do | `github_app_token_permissions` (and the App's own permissions, which it cannot exceed) | `--tags broker` |
 | Allow agents another website | `sandbox_extra_allowed_domains` | `--tags claude` |
+| Let an environment's sessions use a tool without asking | `allowed_tools` on the environment or setup | `--tags claude`; new sessions have it |
+| Give a container environment Docker's API | `docker: true` on the environment or setup | `--tags env_runtime,env_setup,agent_servers`; the container has it from its next start |
 | Run `podman` and `docker` without the sandbox | `podman_outside_sandbox: true` | `--tags claude`; new sessions see it |
 | Give sessions the packages token as `NODE_AUTH_TOKEN` | `npm_token_in_sessions: true` | `--tags claude`; new sessions see it |
 | Change what one environment's sessions can reach | `network` or `allowed_hosts` in `environments` | `--tags claude,env_setup`; new sessions see it. In a container, `--tags env_runtime,env_setup`: its proxy applies it at once, and its image is built again |

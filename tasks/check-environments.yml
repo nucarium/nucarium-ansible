@@ -15,7 +15,7 @@
   ansible.builtin.assert:
     that: environments[item.0][item.1] | default('') | to_json | length > 0
     quiet: true
-  loop: "{{ range(environments | length) | product(['setup_script', 'start_script', 'variables', 'allowed_hosts', 'network', 'runtime', 'repos', 'secret_variables', 'github']) | list }}"
+  loop: "{{ range(environments | length) | product(['setup_script', 'start_script', 'variables', 'allowed_hosts', 'network', 'runtime', 'repos', 'secret_variables', 'github', 'allowed_tools']) | list }}"
   loop_control:
     label: "{{ environments[item.0].name | default(item.0 + 1) }}: {{ item.1 }}"
   register: env_templated
@@ -39,7 +39,7 @@
       {{ 'is not a set of keys such as name: and capacity:' if env is not mapping else env_problems | join('; ') }}.
   when: env is not mapping or env_problems | length > 0
   vars:
-    env_known_keys: [name, config_dir, capacity, runtime, network, allowed_hosts, variables, setup_script, repos, secret_variables, github, start_script, docker]
+    env_known_keys: [name, config_dir, capacity, runtime, network, allowed_hosts, variables, setup_script, repos, secret_variables, github, start_script, docker, allowed_tools]
     # The keys only an environment with runtime: container may have.
     env_container_only: "{{ ['repos', 'github', 'start_script'] | select('in', env.keys() | list) | list }}"
     # A shell variable name, as bash takes it after `export`.
@@ -66,6 +66,10 @@
     # setup, so messages can name them. Never written by hand.
     env_pair_keys: "{{ ['setup', 'login'] if setups is defined else [] }}"
     env_unknown_keys: "{{ env.keys() | difference(env_known_keys + env_pair_keys) | list }}"
+    # A Claude Code permission rule: a tool's name (an MCP server's or tool's,
+    # mcp__server or mcp__server__tool, may end in *), and what of it, in
+    # brackets, as in Bash(npm run test:*) or WebFetch(domain:example.com).
+    env_tool_rule: '^[A-Za-z][A-Za-z0-9_*-]*(\([^\n]*\))?$'
     # Its proxy's host name, nucarium-proxy-<name>, must fit in one DNS
     # label, 63 characters.
     env_name_max: 48
@@ -105,6 +109,9 @@
             + (['github needs GITHUB_TOKEN in secret_variables: the environment' ~ "'" ~ 's Git credential helper answers with that token'] if 'GITHUB_TOKEN' not in env_secret_names else []))
       + (['secret_variables names ' ~ (env_secret_names | select('in', ['GH_TOKEN', 'GITHUB_TOKEN']) | join(' and ')) ~ ', which only an environment with github may have: its sessions would use that token, and its Git and nucleate the box' ~ "'" ~ 's GitHub App'] if env.github is not defined and env_secret_names | select('in', ['GH_TOKEN', 'GITHUB_TOKEN']) | list else [])
       + (['start_script is the script itself, as text (write start_script: | and the script below it)'] if env_start_script is not string else [])
+      + (['allowed_tools is a list of Claude Code permission rules, one per line, such as mcp__server or Bash(npm run test:*)'] if env_allowed_tools is string or env_allowed_tools is mapping or env_allowed_tools is not sequence
+         else (['allowed_tools holds more than 500 rules'] if env_allowed_tools | length > 500 else [])
+            + (['allowed_tools has entries that are not a permission rule (a tool' ~ "'" ~ 's name, then what of it in brackets): ' ~ ((env_allowed_tools | reject('string') | map('string') | list) + (env_allowed_tools | select('string') | reject('match', env_tool_rule) | list)) | join(', ')] if env_allowed_tools | reject('string') | list or env_allowed_tools | select('string') | reject('match', env_tool_rule) | list else []))
       + (['docker is true or false, and is ' ~ (env.docker | string)] if env.docker is defined and env.docker is not boolean else [])
       + (['docker needs runtime: container, and runtime is ' ~ env_runtime ~ ': on the host, sessions would share the agent user' ~ "'" ~ 's Podman, which holds every environment' ~ "'" ~ 's secrets'] if env.docker | default(false) is sameas true and env_runtime != 'container' else [])
       }}

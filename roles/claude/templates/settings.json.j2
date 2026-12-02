@@ -24,9 +24,7 @@
 {% endif %}
   "claudeMdExcludes": {{ claude_md_excludes | to_json }},
   "permissions": {
-    "allow": [
-      "mcp__nucleate"
-    ],
+    "allow": {{ (['mcp__nucleate'] + env_allowed_tools) | unique | to_json }},
     "deny": [
       "Bash(terraform apply *)",
       "Bash(terraform destroy *)",

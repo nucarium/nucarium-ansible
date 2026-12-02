@@ -40,6 +40,7 @@
     env_github: "{{ env.github | default({}, true) }}"
     env_start_script: "{{ env.start_script | default('', true) }}"
     env_docker: "{{ env.docker | default(false) is sameas true }}"
+    env_allowed_tools: "{{ env.allowed_tools | default([], true) }}"
     env_box_dir: "{{ nucarium_env_box_dir if env_github else nucarium_box_dir }}"
     env_unit: "{{ 'agent-env-' ~ env.name ~ '.service' if env_runtime == 'container' else 'agent-server@' ~ env.name ~ '.service' }}"
     env_nucleus: "{{ agent_home ~ '/workspace-' ~ env.name if env_runtime == 'container' else nucleus_root }}"
@@ -399,7 +400,10 @@
           - environments | map(attribute='name') | map('regex_replace', '^(.*)$', '/etc/nucarium/environments/\\1/secret-variables.sh') | difference(render_sandbox.filesystem.denyRead) | length == 0
           - render_secret_logins | map('regex_replace', '$', '/session-env') | difference(render_sandbox.filesystem.denyRead) | length == 0
           - render_expected_deny_read is not defined or render_sandbox.filesystem.denyRead == render_expected_deny_read
-          - render_settings.permissions.allow == ['mcp__nucleate']
+          - render_settings.permissions.allow == (['mcp__nucleate'] + env_allowed_tools) | unique
+          # Word for word where the settings say what to expect; nucleate's
+          # alone elsewhere.
+          - render_expected_allow is not defined or render_settings.permissions.allow == render_expected_allow[env.name] | default(['mcp__nucleate'])
           # No instruction file above a session's folder but the nucleus's own.
           - render_settings.claudeMdExcludes == ['/CLAUDE.local.md', '/.worktrees/CLAUDE.md', '/.worktrees/CLAUDE.local.md', '/.worktrees/AGENTS.md', '/.worktrees/.claude/**', '/.repos/**'] | map('regex_replace', '^', nucleus_root) | list
           - render_bare | map('regex_replace', '$', '/hooks') | difference(render_sandbox.filesystem.denyWrite) | length == 0
@@ -464,7 +468,10 @@
           - render_settings.claudeMdExcludes == render_md_excludes
           - render_settings.autoUpdatesChannel == 'stable'
           - render_settings.permissions.deny | length == 3
-          - render_settings.permissions.allow == ['mcp__nucleate']
+          - render_settings.permissions.allow == (['mcp__nucleate'] + env_allowed_tools) | unique
+          # Word for word where the settings say what to expect; nucleate's
+          # alone elsewhere.
+          - render_expected_allow is not defined or render_settings.permissions.allow == render_expected_allow[env.name] | default(['mcp__nucleate'])
         quiet: true
       vars:
         render_settings: "{{ lookup('ansible.builtin.file', render_dir ~ '/' ~ env.name ~ '.settings.json') | from_json }}"

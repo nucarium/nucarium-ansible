@@ -37,6 +37,8 @@ setups:
   - name: tools
     runtime: container
     docker: true
+    allowed_tools:
+      - mcp__claude_ai_Example__*
     repos:
       - other-org/tools
     secret_variables:
