@@ -84,11 +84,29 @@
   loop_control:
     label: "{{ item.0.name }}: {{ item.1 }}"
 
+# The MCP servers its login gets beside nucleate's (mcp_servers;
+# tasks/check-mcp-servers.yml), which its agent server registers at every
+# start, right after it takes out every other one (agent-server). Read-only
+# in the container, so a session cannot add one for the next. No secret is
+# in it: a header names the environment's own variables as ${NAME}, which
+# Claude Code fills in from the agent server's environment.
+- name: Write each container environment's MCP servers
+  ansible.builtin.copy:
+    content: "{{ nucarium_env_mcp_servers[env.name] | default({}) | to_nice_json }}\n"
+    dest: "{{ env_setup_etc_dir }}/{{ env.name }}/mcp-servers.json"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: "{{ environments | selectattr('name', 'in', nucarium_container_envs) | list }}"
+  loop_control:
+    loop_var: env
+    label: "{{ env.name }}"
+
 - name: Remove them for each environment on the host
   ansible.builtin.file:
     path: "{{ env_setup_etc_dir }}/{{ item.0.name }}/{{ item.1 }}"
     state: absent
-  loop: "{{ environments | rejectattr('name', 'in', nucarium_container_envs) | product(['image.env', 'network.env', 'nucleate.toml', 'repos']) | list }}"
+  loop: "{{ environments | rejectattr('name', 'in', nucarium_container_envs) | product(['image.env', 'network.env', 'nucleate.toml', 'repos', 'mcp-servers.json']) | list }}"
   loop_control:
     label: "{{ item.0.name }}: {{ item.1 }}"
   register: env_setup_left_container

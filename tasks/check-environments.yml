@@ -39,7 +39,7 @@
       {{ 'is not a set of keys such as name: and capacity:' if env is not mapping else env_problems | join('; ') }}.
   when: env is not mapping or env_problems | length > 0
   vars:
-    env_known_keys: [name, config_dir, capacity, runtime, network, allowed_hosts, variables, setup_script, repos, secret_variables, github, start_script, docker, allowed_tools, skills]
+    env_known_keys: [name, config_dir, capacity, runtime, network, allowed_hosts, variables, setup_script, repos, secret_variables, github, start_script, docker, allowed_tools, skills, mcp_servers]
     # The keys only an environment with runtime: container may have.
     env_container_only: "{{ ['repos', 'github', 'start_script'] | select('in', env.keys() | list) | list }}"
     # A shell variable name, as bash takes it after `export`.

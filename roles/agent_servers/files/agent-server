@@ -101,25 +101,38 @@ fi
 # Code keeps the MCP servers of the login (user scope) and of each folder
 # (local scope), which every later session starts. At every start of the
 # server, every one of them goes but nucleate's, exactly as it is
-# registered below; one a session adds lasts until the server's next start.
+# registered below, and the ones the recipe gives the environment
+# (mcp_servers, in AGENT_SERVER_MCP, which the container reads but cannot
+# write), which are set exactly as listed there; one a session adds lasts
+# until the server's next start. A server's OAuth sign-in is kept apart from
+# this list (in the login's credentials), so it lasts across starts.
 if [ "${AGENT_SERVER_RUNTIME:-host}" = container ]; then
   nucleate=$(command -v nucleate)
   # As an if, not python3 ... || echo ... && exit 1, which bash reads as
   # (python3 ... || echo ...) && exit 1 and so stops the server when the step
   # succeeds.
-  if ! python3 - "${CLAUDE_CONFIG_DIR:?set by the unit}/.claude.json" "$nucleate" << 'MCP'
+  if ! python3 - "${CLAUDE_CONFIG_DIR:?set by the unit}/.claude.json" "$nucleate" "${AGENT_SERVER_MCP:-}" << 'MCP'
 import json, os, sys
 
-path, nucleate = sys.argv[1], sys.argv[2]
+path, nucleate, listed = sys.argv[1], sys.argv[2], sys.argv[3]
+servers = {}
+if listed and os.path.exists(listed):
+    with open(listed) as f:
+        servers = json.load(f)
+    if not isinstance(servers, dict) or "nucleate" in servers:
+        sys.exit(1)
 try:
     with open(path) as f:
         config = json.load(f)
 except FileNotFoundError:
-    sys.exit(0)
+    if not servers:
+        sys.exit(0)
+    config = {}
 if not isinstance(config, dict):
     sys.exit(1)
 wanted = {"type": "stdio", "command": nucleate, "args": ["mcp"], "env": {}}
 kept = {"nucleate": wanted} if (config.get("mcpServers") or {}).get("nucleate") == wanted else {}
+kept.update(servers)
 changed = config.get("mcpServers", {}) != kept
 config["mcpServers"] = kept
 for entry in (config.get("projects") or {}).values():
@@ -127,7 +140,7 @@ for entry in (config.get("projects") or {}).values():
         entry["mcpServers"] = {}
         changed = True
 if changed:
-    mode = os.stat(path).st_mode & 0o777
+    mode = os.stat(path).st_mode & 0o777 if os.path.exists(path) else 0o600
     tmp = path + ".nucarium-tmp"
     with open(tmp, "w") as f:
         json.dump(config, f, indent=2)

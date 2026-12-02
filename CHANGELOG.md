@@ -4,6 +4,41 @@ Every change to the settings in `group_vars/all.yml` and `inventory.ini` is
 listed here, because the installer at `nucarium.sh` and your own copy of those
 two files both depend on their names.
 
+## MCP servers for the whole box or one setup
+
+This entry has no version number of its own: the release that carries it is
+numbered when it is published.
+
+The box can give its Claude logins MCP servers beside nucleate's: some to
+every login, some only to an environment's or a setup's. A server signs in
+by OAuth once per login, or by a token in a header that names one of the
+environment's secret variables. The same URL can be listed under several
+names, each with its own account. Until now a container's agent server took
+out every MCP server but nucleate's at each start, so the only others were
+the login's claude.ai connectors.
+
+### Settings added
+
+| Setting | Default | What it is |
+|---|---|---|
+| `mcp_servers` | none | MCP servers every login gets: each `name:`, `url:` (http or https), optionally `type: sse` and `headers:`. A header may name the environment's own variable or secret variable as `${NAME}`, in a container only. |
+| `mcp_servers` on an environment or a setup | none | Servers its logins get on top of the box's, in the same form; one of the same name takes the box's place. |
+
+The playbook stops, before it changes anything, on an entry that is not a
+name and an http(s) URL, a name used twice in one list or that is
+`nucleate`, a type other than `http` or `sse`, a key it does not know, a
+`${NAME}` on the host, one in a container that is not the environment's own
+variable or secret variable, or any other `$` in a URL or header. No setting
+is renamed or removed.
+
+### Roles and tags
+
+| Role | What changed |
+|---|---|
+| `env_setup` | Writes each container environment's servers to `/etc/nucarium/environments/<name>/mcp-servers.json`, root's and read-only in its container. No secret is in it. |
+| `agent_servers` | A container's unit sets `AGENT_SERVER_MCP` to that file. At every start its agent server sets those servers in the login's `.claude.json` exactly as listed, beside nucleate's, and still takes out any other; a session's change to a listed one is undone. A server's OAuth sign-in is kept in the login's credentials, which this does not touch. |
+| `workspace` | For each login on the host, adds each server with `claude mcp add-json --scope user`, replaces one whose registration differs, and removes one it added before that the settings no longer list (it keeps their names in `.nucarium-mcp-servers` in the login's folder); one added by hand is left alone. |
+
 ## Skills by name, for the whole box or one setup
 
 This entry has no version number of its own: the release that carries it is

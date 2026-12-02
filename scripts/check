@@ -131,6 +131,21 @@ refuse 'skills is a list of skills, one per line' '{"name": "main", "skills": {"
 refuse "skill $fixtures/skills/missing has no folder at $fixtures/skills/missing on this workstation" "{\"name\": \"main\", \"skills\": [\"$fixtures/skills/missing\"]}"
 refuse "skill $fixtures/skills/no-skill-md ($fixtures/skills/no-skill-md) has no SKILL.md" "{\"name\": \"main\", \"skills\": [\"$fixtures/skills/no-skill-md\"]}"
 refuse 'more than one skill is named alpha' "{\"name\": \"main\", \"skills\": [\"$fixtures/skills/alpha\", \"$fixtures/other/alpha\"]}"
+# MCP servers: a name and an http(s) URL each; headers name the environment's
+# own variables as ${NAME}, and only in a container.
+refuse 'mcp_servers is a list of servers, each with a name: and a url:' '{"name": "main", "mcp_servers": {"name": "docs"}}'
+refuse 'an entry of mcp_servers is not a server with a name: and a url:' '{"name": "main", "mcp_servers": [{"name": "docs"}]}'
+refuse 'nucleate is the name of the MCP server every login has already' '{"name": "main", "mcp_servers": [{"name": "nucleate", "url": "https://x.example.com/mcp"}]}'
+refuse 'MCP server docs has type stdio, and must be http or sse' '{"name": "main", "mcp_servers": [{"name": "docs", "type": "stdio", "url": "https://x.example.com/mcp"}]}'
+refuse 'MCP server docs has a url that is not an http(s):// address' '{"name": "main", "mcp_servers": [{"name": "docs", "url": "file:///etc/passwd"}]}'
+refuse 'MCP server docs has keys the recipe does not know: command' '{"name": "main", "mcp_servers": [{"name": "docs", "url": "https://x.example.com/mcp", "command": "sh"}]}'
+refuse 'its own mcp_servers names docs more than once' '{"name": "main", "mcp_servers": [{"name": "docs", "url": "https://x.example.com/mcp"}, {"name": "docs", "url": "https://y.example.com/mcp"}]}'
+# shellcheck disable=SC2016  # the ${...} are Claude Code's to fill in, not this script's
+refuse 'MCP server docs uses TOKEN, and on the host the agent server does not have' '{"name": "main", "secret_variables": ["TOKEN"], "mcp_servers": [{"name": "docs", "url": "https://x.example.com/mcp", "headers": {"Authorization": "Bearer ${TOKEN}"}}]}'
+# shellcheck disable=SC2016
+refuse 'MCP server docs uses NODE_AUTH_TOKEN, which is not one of its variables or secret_variables' '{"name": "second", "runtime": "container", "config_dir": "/home/agent/.claude-second", "mcp_servers": [{"name": "docs", "url": "https://x.example.com/mcp", "headers": {"Authorization": "Bearer ${NODE_AUTH_TOKEN}"}}]}'
+# shellcheck disable=SC2016
+refuse 'MCP server docs has a $ that is not ${NAME} in its url or headers' '{"name": "second", "runtime": "container", "config_dir": "/home/agent/.claude-second", "variables": {"TOKEN": "x"}, "mcp_servers": [{"name": "docs", "url": "https://x.example.com/mcp", "headers": {"Authorization": "Bearer ${TOKEN:-$HOME}"}}]}'
 refuse 'allowed_tools has entries that are not a permission rule' '{"name": "main", "allowed_tools": ["mcp__ok", "not a rule", "Bash(oops"]}'
 refuse 'docker is true or false, and is yes' '{"name": "second", "runtime": "container", "config_dir": "/home/agent/.claude-second", "docker": "yes"}'
 refuse 'secret_variables has names the container sets itself: DOCKER_HOST' '{"name": "second", "runtime": "container", "config_dir": "/home/agent/.claude-second", "docker": true, "secret_variables": ["DOCKER_HOST"]}'

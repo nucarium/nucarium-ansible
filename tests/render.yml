@@ -97,6 +97,16 @@
     - name: Check the skills each login gets
       ansible.builtin.import_tasks: ../tasks/check-skills.yml
 
+    - name: Check the MCP servers each login gets
+      ansible.builtin.import_tasks: ../tasks/check-mcp-servers.yml
+
+    - name: Check each login's MCP servers, as Claude Code registers them
+      ansible.builtin.assert:
+        that:
+          - nucarium_env_mcp_servers | dict2items | map(attribute='value') | list
+            == environments | map(attribute='name') | map('extract', render_expected_mcp_servers | default({})) | map('default', {}) | list
+        quiet: true
+
     - name: Check each login's skills, by name and from where
       ansible.builtin.assert:
         that:
@@ -840,6 +850,7 @@
           # every environment's repositories.
           - render_volumes | select('match', '/run/agent-tokens:') | list == []
           - render_env.AGENT_SERVER_START == '/etc/nucarium/environments/' ~ env.name ~ '/start.sh'
+          - render_env.AGENT_SERVER_MCP == '/etc/nucarium/environments/' ~ env.name ~ '/mcp-servers.json'
           - render_env.AGENT_SERVER_RUNTIME == 'container'
           - render_env.AGENT_SERVER_NAME == env.name
           - render_env.AGENT_SERVER_ROOT == '/etc/nucarium/servers/' ~ env.name

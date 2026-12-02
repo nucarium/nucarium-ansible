@@ -39,6 +39,16 @@ environments:
     allowed_tools:
       - mcp__claude_ai_Example__*
     skills: [beta]
+    mcp_servers:
+      - name: tools-api
+        url: https://api.example.com/mcp
+        headers:
+          Authorization: "Bearer ${API_KEY}"
+      - name: tools-api-readonly
+        url: https://api.example.com/mcp
+        headers:
+          Authorization: "Bearer ${API_KEY}"
+          X-Mode: read-only
     repos:
       - other-org/tools
     secret_variables:
