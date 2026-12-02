@@ -4,6 +4,42 @@ Every change to the settings in `group_vars/all.yml` and `inventory.ini` is
 listed here, because the installer at `nucarium.sh` and your own copy of those
 two files both depend on their names.
 
+## Docker in a container environment
+
+This entry has no version number of its own: the release that carries it is
+numbered when it is published.
+
+A container environment can have a Docker-compatible API of its own, for
+testcontainers, `docker` and `docker compose`: Podman's, run inside its
+container in a user namespace of the container's own, never the agent
+user's Podman on the box. Images are pulled through the environment's proxy,
+and the containers it starts reach what its sessions reach and nothing
+more. An environment without the new key is unchanged.
+
+### Settings added
+
+| Setting | Default | What it is |
+|---|---|---|
+| `docker` on an environment or a setup | `false` | `true` gives the environment's container Podman's API at `/run/docker.sock`, with `DOCKER_HOST` and `CONTAINER_HOST` set, `docker`, `docker compose` and `docker-compose`, and `TESTCONTAINERS_RYUK_DISABLED=true` and `TESTCONTAINERS_HOST_OVERRIDE=localhost`. Only with `runtime: container`: the playbook refuses it on the host, and refuses those variable names in `secret_variables`. Pulls need `network: limited` (Docker Hub and ghcr.io are on its list) or `full`. Inner containers publish their ports on the container's localhost, share its hostname, set no sysctls, cannot run `--privileged` and have no memory limit of their own. Their images and containers are on the agent user's Podman volume `nucarium-docker-<name>`, kept across starts; each start removes the containers the last one left. |
+
+No setting is renamed or removed, and a settings file without it works as it
+is.
+
+### Roles and tags
+
+| Role | What changed |
+|---|---|
+| `env_runtime` | The base image adds Ubuntu's `podman`, `podman-docker`, `docker-compose-v2`, `slirp4netns`, `uidmap`, `netavark`, `aardvark-dns`, `iptables`, `crun`, `conmon` and `catatonit`, with Podman set up for the API (`/etc/containers/containers.conf.d/nucarium-docker.conf`, `/etc/containers/storage.conf`). Every environment's image has them; only an environment with `docker: true` starts the API. The base image, and so every container environment's image, is built again at the next run. |
+| `agent_servers` | Installs `agent-env-docker` in `/usr/local/lib/nucarium`, which `agent-env-hold` keeps running in an environment with `docker: true`. While any environment has it, copies `/usr/bin/unshare` to `/usr/local/lib/nucarium-docker/unshare` (root, the agent user's group, mode 750, as bwrap) with an AppArmor profile, `nucarium-docker-unshare`, that lets it make user namespaces, and checks it does; with none, unloads and removes both. That environment's unit keeps `CAP_SETFCAP`, adds `/dev/net/tun` and `Unmask=/proc/*`, mounts the volume and the `nucarium-docker` folder, and sets the variables above. No capability is added and `NoNewPrivileges` stays. A running container takes the change at its next start. |
+| `day2` | `agent-gc` removes the volume `nucarium-docker-<name>` of an environment that no longer runs in a container, or is gone. |
+
+### A box built with an earlier copy of the recipe
+
+Nothing to do: no environment has the API until you set `docker: true`. To
+turn it on for one, set it and run
+`ansible-playbook site.yml --tags env_runtime,env_setup,agent_servers`; the
+container has the API from its next start.
+
 ## Narrower tokens, a tighter sandbox on the host, secret variables on the host, and no Terraform token
 
 This entry has no version number of its own: the release that carries it is

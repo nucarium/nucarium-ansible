@@ -229,6 +229,51 @@ RUN set -eux; \
 # what it adds stays in force.
 RUN printf '[include]\n\tpath = /etc/nucarium/box/gitconfig\n' > /root/.gitconfig
 
+# Docker's API for an environment with docker: true, from Ubuntu's archive:
+# Podman, its docker command (podman-docker) and Docker's compose plugin.
+# Here in every environment's image, used only where the container's unit
+# starts the service (agent-env-docker, in /usr/local/lib/nucarium): Podman
+# in rootless mode, as root, in a user namespace of its own, with its images
+# and containers on a volume at /var/lib/nucarium-docker, since overlay
+# cannot sit on the container's own overlay root. Inner containers:
+# - reach the network through slirp4netns, as ordinary sockets of the
+#   environment's container, so through its proxy, like everything else
+#   there (pasta needs a default route, which the environment's network
+#   has not);
+# - share its hostname (the container may not set one: Podman's seccomp
+#   profile allows sethostname only with CAP_SYS_ADMIN) and set no sysctls.
+# /var/lib/cni is there so that Podman 4.9's network namespace for bridge
+# networks (docker compose's) mounts its own /var/lib/cni rather than its
+# own /var/lib over the storage. Without recommends: docker-compose-v2's
+# is Docker's own daemon.
+RUN set -eux; \
+    export DEBIAN_FRONTEND=noninteractive; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends \
+      podman podman-docker docker-compose-v2 crun conmon catatonit \
+      uidmap slirp4netns netavark aardvark-dns iptables; \
+    ln -sf /usr/libexec/docker/cli-plugins/docker-compose /usr/local/bin/docker-compose; \
+    touch /etc/containers/nodocker; \
+    mkdir -p /var/lib/cni /var/lib/nucarium-docker /etc/containers/containers.conf.d; \
+    printf '%s\n' \
+      '# Podman for docker: true (agent-env-docker). Written by the base image.' \
+      '[containers]' \
+      'default_sysctls = []' \
+      'utsns = "host"' \
+      '[network]' \
+      'default_rootless_network_cmd = "slirp4netns"' \
+      '[engine]' \
+      'compose_warning_logs = false' \
+      > /etc/containers/containers.conf.d/nucarium-docker.conf; \
+    printf '%s\n' \
+      '# Podman for docker: true (agent-env-docker). Written by the base image.' \
+      '[storage]' \
+      'driver = "overlay"' \
+      'runroot = "/run/nucarium-docker/storage"' \
+      'graphroot = "/var/lib/nucarium-docker/storage"' \
+      'rootless_storage_path = "/var/lib/nucarium-docker/storage"' \
+      > /etc/containers/storage.conf
+
 # Everything above answers, or the build fails here rather than in a session.
 RUN set -eux; \
     node --version; /opt/node22/bin/node --version; pnpm --version; \
@@ -238,6 +283,7 @@ RUN set -eux; \
     java -version; mvn --version; gradle --version; \
     clang --version; cmake --version; ninja --version; \
     psql --version; redis-server --version; sqlite3 --version; gh --version; \
+    podman --version; docker --version; docker-compose version; slirp4netns --version; \
     google-chrome --version; \
     ls -d /opt/pw-browsers/chromium-*; \
     bash -c '. /opt/nvm/nvm.sh --no-use && nvm --version'

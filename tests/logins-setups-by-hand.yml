@@ -35,6 +35,7 @@ environments:
     config_dir: /home/agent/.claude-tools-alice
     capacity: 4
     runtime: container
+    docker: true
     repos:
       - other-org/tools
     secret_variables:

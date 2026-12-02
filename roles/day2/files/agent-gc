@@ -52,6 +52,17 @@ if command -v podman > /dev/null; then
         prune_tags "$repo" no
       fi
     done
+  # The inner images and containers of Docker's API (docker: true), a
+  # volume per environment: removed once the environment no longer runs in
+  # a container, or is gone. One whose environment is in a container keeps
+  # its images, docker or not; podman volume rm leaves a volume a container
+  # still uses.
+  podman volume ls --format '{{.Name}}' | grep '^nucarium-docker-[a-z0-9-]*$' |
+    while read -r volume; do
+      in_container "${volume#nucarium-docker-}" && continue
+      echo "volume no environment uses: $volume"
+      [ "$DRY_RUN" = 1 ] || podman volume rm "$volume" > /dev/null 2>&1 || true
+    done
 fi
 
 if [ "$DRY_RUN" = 1 ]; then

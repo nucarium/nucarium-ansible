@@ -1,0 +1,73 @@
+#!/usr/bin/env bash
+# Docker's API in a container environment with docker: true, as root in its
+# container, kept running by agent-env-hold:
+#
+#   agent-env-docker
+#
+# Runs Podman's API service on /run/docker.sock (DOCKER_HOST, which the
+# container's unit sets, with CONTAINER_HOST for podman and docker), for
+# testcontainers, docker and docker compose. Never the agent user's own
+# Podman on the host, which holds every environment's secrets: a Podman of
+# the container's own, in rootless mode, in a user namespace of its own that
+# maps the container's users onto themselves (its root, the agent user,
+# onto its root). Everything privileged it does, mounting the inner
+# containers' files and making their namespaces, it does there, which gives
+# it nothing over the container's own network: no route of the container's
+# changes, and the inner containers reach the network through slirp4netns,
+# as ordinary sockets of this container, so through its proxy and nowhere
+# else.
+#
+# The user namespace is made by the box's copy of unshare in
+# /usr/local/lib/nucarium-docker, which Ubuntu's AppArmor lets make user
+# namespaces with their capabilities (the agent_servers role), and which only
+# such a container mounts. Mapping its root needs CAP_SETFCAP, which only
+# such a container keeps. Podman counts as rootless, rather than as a root
+# that is missing every capability it needs, because
+# _CONTAINERS_USERNS_CONFIGURED says the namespace is made and
+# _CONTAINERS_ROOTLESS_UID is not 0 (it names the user Podman takes itself
+# to have been started as, and nothing else). Its configuration is the base
+# image's (/etc/containers/containers.conf.d/nucarium-docker.conf and
+# /etc/containers/storage.conf): the images and containers on the volume at
+# /var/lib/nucarium-docker, the run state under its XDG_RUNTIME_DIR.
+#
+# A container's start begins clean: the containers left from the last one,
+# whose processes ended with it, are removed, and images no tag names.
+set -euo pipefail
+
+unshare=/usr/local/lib/nucarium-docker/unshare
+socket=/run/docker.sock
+run=/run/nucarium-docker
+
+if [ ! -x "$unshare" ]; then
+  echo "agent-env-docker: $unshare is not there; the playbook's agent_servers role installs it for an environment with docker: true" >&2
+  exit 1
+fi
+
+# The container's own users and groups, less its root: what the inner
+# Podman gives its containers. Its root maps onto the container's root.
+count() { awk '{ n += $3 } END { print n - 1 }' "$1"; }
+uids=$(count /proc/self/uid_map)
+gids=$(count /proc/self/gid_map)
+if [ "$uids" -lt 1 ] || [ "$gids" -lt 1 ]; then
+  echo "agent-env-docker: the container has no users but its root ($uids, $gids), so no image can be unpacked" >&2
+  exit 1
+fi
+# unshare asks newuidmap and newgidmap, which read these, to map them.
+printf 'root:1:%s\n' "$uids" > /etc/subuid
+printf 'root:1:%s\n' "$gids" > /etc/subgid
+
+install -d -m 0700 "$run"
+rm -f "$socket"
+
+# Only root in the container reaches the socket (Podman makes it 0600).
+# shellcheck disable=SC2016 # $1 is the inner shell's to expand
+exec "$unshare" --user --map-root-user --map-users="1:1:$uids" --map-groups="1:1:$gids" \
+  --mount --propagation private -- \
+  env -u CONTAINER_HOST -u DOCKER_HOST \
+  _CONTAINERS_USERNS_CONFIGURED=done _CONTAINERS_ROOTLESS_UID=1000 _CONTAINERS_ROOTLESS_GID=1000 \
+  XDG_RUNTIME_DIR="$run" \
+  bash -c '
+    podman rm --all --force --time 0 > /dev/null 2>&1 || true
+    podman image prune --force > /dev/null 2>&1 || true
+    exec podman system service --time=0 "unix://$1"
+  ' agent-env-docker "$socket"

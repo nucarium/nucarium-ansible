@@ -25,6 +25,25 @@ if [ -n "${NODE_AUTH_TOKEN:-}" ] &&
   printf '%s\n' '//npm.pkg.github.com/:_authToken=${NODE_AUTH_TOKEN}' >> "$HOME/.npmrc"
 fi
 
+# Docker's API, for an environment with docker: true (its unit sets
+# NUCARIUM_DOCKER): started before the server, kept running while the
+# container runs, its log in the unit's. The server does not wait for it
+# longer than a few seconds, and starts without it.
+if [ "${NUCARIUM_DOCKER:-}" = 1 ]; then
+  docker_helper="$(dirname "$0")/agent-env-docker"
+  (
+    while :; do
+      "$docker_helper" || true
+      echo "agent-env-hold: Docker's API stopped; starting it again in 30 seconds" >&2
+      sleep 30
+    done
+  ) &
+  for _ in $(seq 20); do
+    [ -S /run/docker.sock ] && break
+    sleep 0.5
+  done
+fi
+
 # Stops the server as a person would in its terminal, with Ctrl-C, and
 # waits for it to exit, within the unit's StopTimeout. Ctrl-C lets it
 # unregister; a hang-up does not, and the folder then counts as served for

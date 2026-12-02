@@ -35,8 +35,89 @@
           mode: "0755"
         - name: agent-env-hold
           mode: "0755"
+        - name: agent-env-docker
+          mode: "0755"
       loop_control:
         label: "{{ item.name }}"
+
+# Docker's API in a container environment with docker: true runs Podman in
+# a user namespace that agent-env-docker makes with a copy of util-linux's
+# unshare, which this profile lets make one with its capabilities: Ubuntu
+# denies them to any unconfined process that makes one, and the processes
+# in a rootless container are unconfined. Like bwrap's (the users role),
+# only root and the agent user may run it on the host; only those
+# containers mount its folder. With no such environment, none of it is on
+# the box.
+- name: The user namespaces of Docker's API in containers
+  become: true
+  vars:
+    agent_servers_docker: "{{ nucarium_docker_envs | length > 0 }}"
+  block:
+    - name: Look up the agent user's group
+      ansible.builtin.command: id -gn {{ agent_user | quote }}
+      register: agent_servers_agent_group
+      check_mode: false
+      changed_when: false
+      when: agent_servers_docker
+
+    - name: Create the folder only those containers mount
+      ansible.builtin.file:
+        path: "{{ nucarium_docker_dir }}"
+        state: directory
+        owner: root
+        group: "{{ agent_servers_agent_group.stdout }}"
+        mode: "0750"
+      when: agent_servers_docker
+
+    - name: Copy util-linux's unshare into it
+      ansible.builtin.copy:
+        src: /usr/bin/unshare
+        remote_src: true
+        dest: "{{ nucarium_docker_dir }}/unshare"
+        owner: root
+        group: "{{ agent_servers_agent_group.stdout }}"
+        mode: "0750"
+      when: agent_servers_docker
+
+    - name: Install its AppArmor profile
+      ansible.builtin.copy:
+        src: nucarium-docker-unshare.apparmor
+        dest: /etc/apparmor.d/nucarium-docker-unshare
+        owner: root
+        group: root
+        mode: "0644"
+      when: agent_servers_docker
+
+    - name: Load it
+      ansible.builtin.command: apparmor_parser -r /etc/apparmor.d/nucarium-docker-unshare
+      changed_when: true
+      when: agent_servers_docker
+
+    - name: Unload it, with no environment that has docker
+      ansible.builtin.command: apparmor_parser -R /etc/apparmor.d/nucarium-docker-unshare
+      register: agent_servers_docker_unloaded
+      changed_when: agent_servers_docker_unloaded.rc == 0
+      failed_when: false
+      when: not agent_servers_docker
+
+    - name: Remove it and the folder, with no environment that has docker
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - /etc/apparmor.d/nucarium-docker-unshare
+        - "{{ nucarium_docker_dir }}"
+      when: not agent_servers_docker
+
+    # The same check as bwrap's: as the agent user, a user namespace whose
+    # root can mount, which is what Podman in it does first.
+    - name: Check it makes a user namespace with its capabilities
+      ansible.builtin.command:
+        argv: ["{{ nucarium_docker_dir }}/unshare", --user, --map-root-user, --mount, --, mount, -t, tmpfs, none, /mnt]
+      become: true
+      become_user: "{{ agent_user }}"
+      changed_when: false
+      when: agent_servers_docker and not ansible_check_mode
 
 - name: Agent servers, for the agent user
   become: true

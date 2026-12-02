@@ -36,6 +36,7 @@ setups:
       echo "${#services[@]} started"
   - name: tools
     runtime: container
+    docker: true
     repos:
       - other-org/tools
     secret_variables:

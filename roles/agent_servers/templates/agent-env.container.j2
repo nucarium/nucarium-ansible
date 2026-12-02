@@ -60,6 +60,16 @@ Secret={{ nucarium_npm_secret }},type=env,target=NODE_AUTH_TOKEN
 Secret={{ s.secret }},type=env,target={{ s.name }}
 {% endfor %}
 {% endif %}
+{% if env_docker %}
+# docker: true. A Docker-compatible API on {{ nucarium_docker_socket }}: Podman's,
+# in rootless mode in a user namespace of the container's own
+# (agent-env-docker, which agent-env-hold starts), never the agent user's on
+# the host. Inner containers publish their ports on this container's
+# localhost, reach the network through its proxy, and pull images that way.
+{% for name, value in nucarium_docker_env.items() %}
+Environment={{ name }}={{ value }}
+{% endfor %}
+{% endif %}
 Environment=AGENT_SERVER_RUNTIME=container
 Environment=AGENT_SERVER_NAME={{ env.name }}
 Environment=AGENT_SERVER_ROOT={{ nucarium_servers_dir }}/{{ env.name }}
@@ -148,6 +158,14 @@ Volume={{ env_box_dir }}:{{ nucarium_box_dir }}:ro
 # The folder the server runs in, named after the environment, which is the
 # name the Claude app shows for it. It holds the worktree hooks.
 Volume={{ nucarium_servers_dir }}/{{ env.name }}:{{ nucarium_servers_dir }}/{{ env.name }}:ro
+{% if env_docker %}
+# Docker's API (docker: true): the inner images and containers, on a volume
+# of the agent user's Podman named after the environment, kept across starts
+# so that images are pulled once; and the box's copy of unshare that may
+# make the user namespace the API runs in (the agent_servers role).
+Volume={{ nucarium_docker_volume_prefix }}{{ env.name }}:{{ nucarium_docker_storage }}
+Volume={{ nucarium_docker_dir }}:{{ nucarium_docker_dir }}:ro
+{% endif %}
 WorkingDir={{ nucarium_servers_dir }}/{{ env.name }}
 # tmux holds the server, as on the host (agent-env-hold).
 Exec={{ nucarium_lib_dir }}/agent-env-hold
@@ -157,7 +175,24 @@ StopTimeout=60
 # (setuid and file capabilities do nothing), and none has the capabilities
 # a session has no use for. Root keeps the rest, as in a cloud session.
 NoNewPrivileges=true
+{% if env_docker %}
+# docker: true keeps SETFCAP, which mapping the container's root into the
+# API's own user namespace needs (Linux 5.12 and later). File capabilities
+# it writes do nothing here (NoNewPrivileges), and on the host they are the
+# agent user's namespace's, which grants nothing the agent user lacks.
+DropCapability=AUDIT_WRITE MKNOD NET_RAW SETPCAP SYS_CHROOT
+# slirp4netns gives each inner container its network through a tap device in
+# that container's own network namespace. Making one in this container's
+# namespace needs CAP_NET_ADMIN here, which it does not have.
+AddDevice=/dev/net/tun
+# An inner container gets a /proc of its own, which the kernel refuses while
+# this one has paths masked or read-only. Reading them is still governed by
+# their own permissions: the box's global and network settings stay
+# read-only, and so do the kernel's memory and timers.
+Unmask=/proc/*
+{% else %}
 DropCapability=AUDIT_WRITE MKNOD NET_RAW SETFCAP SETPCAP SYS_CHROOT
+{% endif %}
 # Every thread counts. Twenty sessions, each with its tools, builds and test
 # runs, go well past Podman's default of 2048; at the limit nothing in the
 # container can start, the server's own keeper included, and every session

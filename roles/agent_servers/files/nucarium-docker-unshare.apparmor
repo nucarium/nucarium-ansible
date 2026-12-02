@@ -1,0 +1,14 @@
+# Lets the box's copy of unshare make the user namespace in which a container
+# environment with docker: true runs Podman's API (agent-env-docker), which
+# Ubuntu otherwise keeps from every unconfined process that lacks
+# CAP_SYS_ADMIN (kernel.apparmor_restrict_unprivileged_userns): the
+# processes in a rootless container are such processes. Only root and the
+# agent user may run it on the host (the agent_servers role sets its mode),
+# and only those containers mount it, at the same path, so the profile
+# attaches however the path is resolved.
+abi <abi/4.0>,
+include <tunables/global>
+profile nucarium-docker-unshare /usr/local/lib/nucarium-docker/unshare flags=(unconfined) {
+  userns,
+  include if exists <local/nucarium-docker-unshare>
+}

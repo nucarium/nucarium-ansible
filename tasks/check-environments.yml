@@ -39,7 +39,7 @@
       {{ 'is not a set of keys such as name: and capacity:' if env is not mapping else env_problems | join('; ') }}.
   when: env is not mapping or env_problems | length > 0
   vars:
-    env_known_keys: [name, config_dir, capacity, runtime, network, allowed_hosts, variables, setup_script, repos, secret_variables, github, start_script]
+    env_known_keys: [name, config_dir, capacity, runtime, network, allowed_hosts, variables, setup_script, repos, secret_variables, github, start_script, docker]
     # The keys only an environment with runtime: container may have.
     env_container_only: "{{ ['repos', 'github', 'start_script'] | select('in', env.keys() | list) | list }}"
     # A shell variable name, as bash takes it after `export`.
@@ -50,8 +50,10 @@
     # The variables the container's unit sets itself, which a secret
     # variable of the same name would take the place of. The same names on
     # the host, where the session would lose its own PATH or login.
-    env_unit_variables: [HOME, PATH, CLAUDE_CONFIG_DIR, DISABLE_AUTOUPDATER, NUCLEATE_CONFIG, NUCLEATED_CONFIG, NPM_CONFIG_GLOBALCONFIG,
-                         http_proxy, https_proxy, HTTP_PROXY, HTTPS_PROXY, no_proxy, NO_PROXY, NODE_USE_ENV_PROXY]
+    env_unit_variables: >-
+      {{ ['HOME', 'PATH', 'CLAUDE_CONFIG_DIR', 'DISABLE_AUTOUPDATER', 'NUCLEATE_CONFIG', 'NUCLEATED_CONFIG', 'NPM_CONFIG_GLOBALCONFIG',
+          'http_proxy', 'https_proxy', 'HTTP_PROXY', 'HTTPS_PROXY', 'no_proxy', 'NO_PROXY', 'NODE_USE_ENV_PROXY']
+      + (nucarium_docker_env.keys() | list if env.docker | default(false) is sameas true else []) }}
     env_secret_names: "{{ env_secret_variables | map('string') | list if env_secret_variables is sequence and env_secret_variables is not string and env_secret_variables is not mapping else [] }}"
     # An address git takes as user.email: no spaces, quotes or <>.
     env_email: '^[^\s@<>"]+@[^\s@<>"]+$'
@@ -103,6 +105,8 @@
             + (['github needs GITHUB_TOKEN in secret_variables: the environment' ~ "'" ~ 's Git credential helper answers with that token'] if 'GITHUB_TOKEN' not in env_secret_names else []))
       + (['secret_variables names ' ~ (env_secret_names | select('in', ['GH_TOKEN', 'GITHUB_TOKEN']) | join(' and ')) ~ ', which only an environment with github may have: its sessions would use that token, and its Git and nucleate the box' ~ "'" ~ 's GitHub App'] if env.github is not defined and env_secret_names | select('in', ['GH_TOKEN', 'GITHUB_TOKEN']) | list else [])
       + (['start_script is the script itself, as text (write start_script: | and the script below it)'] if env_start_script is not string else [])
+      + (['docker is true or false, and is ' ~ (env.docker | string)] if env.docker is defined and env.docker is not boolean else [])
+      + (['docker needs runtime: container, and runtime is ' ~ env_runtime ~ ': on the host, sessions would share the agent user' ~ "'" ~ 's Podman, which holds every environment' ~ "'" ~ 's secrets'] if env.docker | default(false) is sameas true and env_runtime != 'container' else [])
       }}
   loop: "{{ environments }}"
   loop_control:

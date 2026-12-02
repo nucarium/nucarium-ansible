@@ -275,6 +275,26 @@ github_app_token_permissions:
 #                    and one that fails still lets the server start. What it
 #                    exports in a file in /etc/profile.d reaches the server
 #                    and every session.
+#   docker           true for a Docker-compatible API in its container, for
+#                    testcontainers, docker and docker compose. Left out, it
+#                    is false. It is Podman's, the container's own, at
+#                    /run/docker.sock (DOCKER_HOST), never the agent user's
+#                    Podman on the box, which holds every environment's
+#                    secrets. Images are pulled through the environment's
+#                    proxy, so it needs network: limited (Docker Hub and
+#                    ghcr.io are on its list; add another registry to
+#                    allowed_hosts) or full. Inner containers reach what its
+#                    sessions reach and nothing more, publish their ports on
+#                    its localhost, and are kept, with their images, on the
+#                    agent user's Podman volume nucarium-docker-<name>; a
+#                    container's start removes the ones its last start left.
+#                    testcontainers' Ryuk is off (TESTCONTAINERS_RYUK_DISABLED).
+#                    They share its hostname and cannot set sysctls, run
+#                    --privileged or have a memory limit of their own: they
+#                    count against the environment's. For it, the container
+#                    keeps CAP_SETFCAP and gets /dev/net/tun and an unmasked
+#                    /proc, and the box gets an AppArmor profile for its own
+#                    copy of unshare, which only root and the agent user run.
 #
 # Changing these needs
 # `--tags broker,claude,env_runtime,env_setup,workspace,agent_servers`; the
@@ -297,6 +317,7 @@ github_app_token_permissions:
 #       email: agent@example.com
 #     start_script: |
 #       service postgresql start
+#     docker: true
 #
 # with, in the file of environment secrets (-e @environment-secrets.yml):
 #
@@ -325,8 +346,8 @@ environments:
 #             and hyphens) and any of the keys an environment takes, other
 #             than name, config_dir and capacity: runtime, network,
 #             allowed_hosts, variables, setup_script, repos,
-#             secret_variables, github and start_script, with the same
-#             meaning and the same rules.
+#             secret_variables, github, start_script and docker, with the
+#             same meaning and the same rules.
 #   logins    The Claude logins. Each has a name, a capacity if not 12, and
 #             setups: the setups it joins, at least one.
 #

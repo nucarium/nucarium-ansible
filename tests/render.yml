@@ -39,6 +39,7 @@
     env_secret_variables: "{{ env.secret_variables | default([], true) }}"
     env_github: "{{ env.github | default({}, true) }}"
     env_start_script: "{{ env.start_script | default('', true) }}"
+    env_docker: "{{ env.docker | default(false) is sameas true }}"
     env_box_dir: "{{ nucarium_env_box_dir if env_github else nucarium_box_dir }}"
     env_unit: "{{ 'agent-env-' ~ env.name ~ '.service' if env_runtime == 'container' else 'agent-server@' ~ env.name ~ '.service' }}"
     env_nucleus: "{{ agent_home ~ '/workspace-' ~ env.name if env_runtime == 'container' else nucleus_root }}"
@@ -755,6 +756,7 @@
     # login's folder read-write, the environment's own spool read-write, the rest
     # read-only, all at their host paths; nothing over /root; folders, not
     # files. One network, the environment's own, and its proxy's variables.
+    # With docker: true, also the API's volume and the box's unshare for it.
     - name: Check each container unit
       ansible.builtin.assert:
         that:
@@ -779,7 +781,18 @@
           - "('ExecStartPre=/usr/local/lib/nucarium/agent-env-start ' ~ env.name ~ ' ' ~ render_nucleus ~ ' %t/agent-env-' ~ env.name ~ '.volumes ' ~ env.config_dir) in render_lines"
           # Nothing in it gains a privilege, and it has fewer than Podman gives.
           - "'NoNewPrivileges=true' in render_lines"
-          - render_lines | select('match', 'DropCapability=') | first | split('=') | last | split(' ') | sort == ['AUDIT_WRITE', 'MKNOD', 'NET_RAW', 'SETFCAP', 'SETPCAP', 'SYS_CHROOT']
+          # docker: true keeps SETFCAP, and adds /dev/net/tun and an unmasked
+          # /proc, and nothing else; without it, none of them.
+          - render_lines | select('match', 'DropCapability=') | list | length == 1
+          - render_lines | select('match', 'DropCapability=') | first | split('=') | last | split(' ') | sort
+            == ['AUDIT_WRITE', 'MKNOD', 'NET_RAW'] + ([] if env_docker else ['SETFCAP']) + ['SETPCAP', 'SYS_CHROOT']
+          - render_lines | select('match', 'AddDevice=') | list == (['AddDevice=/dev/net/tun'] if env_docker else [])
+          - render_lines | select('match', 'Unmask=') | list == (['Unmask=/proc/*'] if env_docker else [])
+          - render_lines | select('match', '(Mask|SeccompProfile|SecurityLabel[A-Za-z]*|GIDMap|UIDMap|UserNS|Sysctl)=') | list == []
+          - render_lines | select('match', 'PodmanArgs=') | list == ['PodmanArgs=$NUCARIUM_HOOK_VOLUMES']
+          # The API's variables only with docker: true, and then all of them.
+          - render_env | dict2items | selectattr('key', 'in', nucarium_docker_env.keys() | list) | items2dict == (nucarium_docker_env if env_docker else {})
+          - not env_docker or render_env.DOCKER_HOST == 'unix:///run/docker.sock'
           - render_env.NUCLEATED_CONFIG == agent_home ~ '/.config/nucleated-hook/config.toml'
           # The box's npm settings, but not for an environment with a GitHub
           # identity of its own, which has none of the box's.
@@ -874,7 +887,9 @@
           + [['ro', '/etc/nucarium/environments/' ~ env.name, '/etc/nucarium/environments/' ~ env.name],
              ['ro', '/usr/local/lib/nucarium', '/usr/local/lib/nucarium'],
              ['ro', '/etc/nucarium/environments/' ~ env.name ~ '/box' if env_github else '/etc/nucarium/box', '/etc/nucarium/box'],
-             ['ro', '/etc/nucarium/servers/' ~ env.name, '/etc/nucarium/servers/' ~ env.name]] }}
+             ['ro', '/etc/nucarium/servers/' ~ env.name, '/etc/nucarium/servers/' ~ env.name]]
+          + ([['rw', 'nucarium-docker-' ~ env.name, '/var/lib/nucarium-docker'],
+              ['ro', '/usr/local/lib/nucarium-docker', '/usr/local/lib/nucarium-docker']] if env_docker else []) }}
       loop: "{{ environments | selectattr('name', 'in', nucarium_container_envs) | list }}"
       loop_control:
         loop_var: env
@@ -1174,6 +1189,7 @@
       ansible.builtin.assert:
         that:
           - env_runtime_container_envs == render_expected_container_envs | default([])
+          - nucarium_docker_envs == render_expected_docker_envs | default([])
         quiet: true
 
     # Every task in the role acts on the box as the agent user, so one that

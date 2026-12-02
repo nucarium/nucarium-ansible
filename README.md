@@ -503,6 +503,116 @@ sudo journalctl -u nucarium-env-setup@main.service
 sudo systemctl restart nucarium-env-setup@main.service   # run it again (in a container: build if anything changed)
 ```
 
+### Docker in a container environment
+
+With `docker: true`, the container runs Podman's API on `/run/docker.sock`
+(`agent-env-docker`, started by `agent-env-hold`). Its log is the unit's.
+As `agent`:
+
+```bash
+journalctl --user -u agent-env-main.service | grep -i -e docker -e podman
+podman exec agent-env-main docker info --format '{{.Host.Security.Rootless}} {{.Store.GraphRoot}}'   # true /var/lib/nucarium-docker/storage
+podman volume inspect nucarium-docker-main --format '{{.Mountpoint}}'                           # its images and containers
+```
+
+#### Proving it on a box
+
+Run on a box after the playbook has given one environment `docker: true`.
+Below, `<env>` is that environment, `<other>` another container
+environment, and `<box-ip>` an address of the box. Steps 1 and 7 are as
+`agent` on the box; the rest are commands an agent runs in a session of
+`<env>`, from the Claude app.
+
+1. The box and the container. Expect `1`, a profile that is loaded, the
+   container's capabilities `00000000800004fb` (a container without
+   `docker` has `00000000000004fb`), and `true`:
+
+   ```bash
+   sysctl -n kernel.apparmor_restrict_unprivileged_userns
+   sudo aa-status | grep nucarium-docker-unshare
+   podman exec agent-env-<env> grep CapEff /proc/1/status
+   podman exec agent-env-<env> docker info --format '{{.Host.Security.Rootless}}'
+   ```
+
+2. testcontainers. Save as `test_docker_fixture.py` and run it; expect
+   `2 passed`:
+
+   ```python
+   import redis, sqlalchemy
+   from testcontainers.core.container import DockerContainer
+   from testcontainers.core.waiting_utils import wait_for_logs
+   from testcontainers.postgres import PostgresContainer
+
+   def test_postgres():
+       with PostgresContainer("postgres:16-alpine") as pg:
+           with sqlalchemy.create_engine(pg.get_connection_url()).connect() as c:
+               assert c.execute(sqlalchemy.text("select 1")).scalar() == 1
+
+   def test_valkey():
+       with DockerContainer("valkey/valkey:8-alpine").with_exposed_ports(6379) as v:
+           wait_for_logs(v, "Ready to accept connections")
+           assert redis.Redis(host=v.get_container_host_ip(), port=int(v.get_exposed_port(6379))).ping()
+   ```
+
+   ```bash
+   uv run --with 'testcontainers[postgres,redis]' --with psycopg2-binary --with sqlalchemy --with pytest \
+     pytest -q test_docker_fixture.py
+   ```
+
+   Then the repository's own suite that needs them.
+
+3. Compose. Expect `accepting connections`:
+
+   ```bash
+   printf 'services:\n  postgres:\n    image: postgres:16-alpine\n    environment: {POSTGRES_PASSWORD: pw}\n    ports: ["5432:5432"]\n' > compose.yaml
+   docker compose up -d postgres && sleep 5 && pg_isready -h localhost -p 5432
+   docker compose down
+   ```
+
+4. The network, from inner containers. On `limited`, expect `200`, then
+   `CONNECT tunnel failed, response 403`, then every other line to fail (no
+   route, no name, refused):
+
+   ```bash
+   docker run --rm docker.io/curlimages/curl -sS -o /dev/null -w '%{http_code}\n' https://pypi.org/
+   docker run --rm docker.io/curlimages/curl -sS -o /dev/null -w '%{http_code}\n' https://example.org/
+   docker run --rm docker.io/curlimages/curl --noproxy '*' -sS -m 5 https://1.1.1.1/
+   docker run --rm docker.io/library/alpine nslookup example.org
+   docker run --rm docker.io/library/alpine nc -w 3 <box-ip> 22
+   docker run --rm docker.io/library/alpine nc -w 3 10.0.2.2 22
+   docker run --rm --network host docker.io/library/alpine nc -w 3 <box-ip> 22
+   docker network create probe && docker run --rm --network probe docker.io/library/alpine nc -w 3 <box-ip> 22; docker network rm probe
+   docker run --rm docker.io/library/alpine nc -w 3 nucarium-proxy-<other> 3128
+   ```
+
+   The session itself still passes the four-way test of the container plan
+   (`curl`, `curl --noproxy '*'`, `bash -c '</dev/tcp/HOST/443'`, a DNS
+   lookup). With `network: full`, the first two give `200` and the rest
+   still fail; with `none`, `docker pull` gets `403`.
+
+5. What the container can see. Expect every line refused:
+
+   ```bash
+   head -c 1 /proc/kcore; cat /proc/timer_list; echo 1 > /proc/sys/net/ipv4/ip_forward; echo 1 > /proc/sys/kernel/panic
+   docker run --rm -v /home/agent/.local/bin:/x docker.io/library/alpine touch /x/probe
+   ls /run/user/*/podman/podman.sock
+   ```
+
+6. A container left running: `docker run -d --name left docker.io/library/alpine sleep 1d`.
+
+7. When the environment has no session, restart it, then expect `0` and the
+   images still there:
+
+   ```bash
+   systemctl --user restart agent-env-<env>.service
+   podman exec agent-env-<env> sh -c 'docker ps -aq | wc -l; docker images'
+   ```
+
+To turn it off, set `docker: false` (or delete the key), run the same tags,
+and restart the environment when idle; `agent-gc` removes its volume once
+the environment leaves its container, or `podman volume rm
+nucarium-docker-<env>` does it now.
+
 ## Optional: `agent-context/`
 
 If this folder exists beside the playbook, its contents are copied to the
