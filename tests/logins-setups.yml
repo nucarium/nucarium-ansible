@@ -39,6 +39,7 @@ setups:
     docker: true
     allowed_tools:
       - mcp__claude_ai_Example__*
+    skills: [beta]
     repos:
       - other-org/tools
     secret_variables:
@@ -49,3 +50,7 @@ logins:
     setups: [acme, tools]
   - name: bob
     setups: [acme]
+
+# Skills: the box's alpha for every login; setup tools adds beta.
+skills_dir: "{{ playbook_dir }}/fixtures/skills"
+skills: [alpha]

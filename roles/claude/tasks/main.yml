@@ -272,3 +272,67 @@
         loop_var: env
         label: "{{ env.name }}"
       when: (playbook_dir ~ '/agent-context/skills') is directory
+
+    # The skills the settings give each login (skills, and an environment's
+    # or setup's own; tasks/check-skills.yml works them out), each copied to
+    # skills/<name>/ after agent-context/skills/, so that one of the same name
+    # is the settings'. The names copied are kept in skills/.nucarium-skills,
+    # so that one taken off the settings is removed, and nothing else is.
+    - name: Read which skills each login was given before
+      ansible.builtin.slurp:
+        src: "{{ env_config_dir }}/skills/.nucarium-skills"
+      loop: "{{ environments }}"
+      loop_control:
+        loop_var: env
+        label: "{{ env.name }}"
+      register: claude_skills_before
+      failed_when: false
+
+    - name: Remove the skills taken off the settings
+      ansible.builtin.file:
+        path: "{{ item.dir }}/skills/{{ item.name }}"
+        state: absent
+      loop: "{{ claude_skills_removed }}"
+      loop_control:
+        label: "{{ item.env }}: {{ item.name }}"
+      vars:
+        # Only names a skill can have, so that a changed record cannot name
+        # anything outside the login's skills folder.
+        claude_skills_removed: >-
+          {% set ns = namespace(out=[]) %}
+          {%- for r in claude_skills_before.results %}
+            {%- set before = (r.content | b64decode | from_json) if r.content is defined else [] %}
+            {%- set now = nucarium_env_skills[r.env.name] | default([]) | map(attribute='name') | list %}
+            {%- for name in before if name is string and name is match('^[A-Za-z0-9][A-Za-z0-9._-]*$') and name not in now %}
+              {%- set ns.out = ns.out + [{'env': r.env.name, 'dir': r.env.config_dir | default(agent_home ~ '/.claude'), 'name': name}] %}
+            {%- endfor %}
+          {%- endfor %}
+          {{- ns.out }}
+
+    - name: Install the skills the settings give each login
+      ansible.builtin.copy:
+        src: "{{ item.path }}/"
+        dest: "{{ item.dir }}/skills/{{ item.name }}/"
+        mode: preserve
+      loop: "{{ claude_skills_copies }}"
+      loop_control:
+        label: "{{ item.env }}: {{ item.name }}"
+      vars:
+        claude_skills_copies: >-
+          {% set ns = namespace(out=[]) %}
+          {%- for e in environments %}
+            {%- for s in nucarium_env_skills[e.name] | default([]) %}
+              {%- set ns.out = ns.out + [{'env': e.name, 'dir': e.config_dir | default(agent_home ~ '/.claude'), 'name': s.name, 'path': s.path}] %}
+            {%- endfor %}
+          {%- endfor %}
+          {{- ns.out }}
+
+    - name: Record which skills each login was given
+      ansible.builtin.copy:
+        content: "{{ nucarium_env_skills[env.name] | default([]) | map(attribute='name') | list | to_json }}\n"
+        dest: "{{ env_config_dir }}/skills/.nucarium-skills"
+        mode: "0644"
+      loop: "{{ environments }}"
+      loop_control:
+        loop_var: env
+        label: "{{ env.name }}"

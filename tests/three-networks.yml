@@ -66,6 +66,7 @@ environments:
     docker: true
     allowed_tools:
       - WebFetch(domain:docs.example.com)
+    skills: [beta, alpha]
     repos:
       - Your-Org/infra
       - other-org/modules
@@ -134,3 +135,13 @@ watch_session_names: true
 # nucleate_version above is held below the recipe's own pin, on purpose,
 # so the playbook names it as held back.
 render_expected_held_pins: [nucleate_version]
+
+# Skills: the box's alpha for every login, and infra's own beta, which lists
+# alpha again (taken once). From the stand-ins in tests/fixtures/skills.
+skills_dir: "{{ playbook_dir }}/fixtures/skills"
+skills: [alpha]
+render_expected_skills:
+  main: [alpha]
+  open: [alpha]
+  closed: [alpha]
+  infra: [alpha, beta]

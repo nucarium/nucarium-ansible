@@ -461,6 +461,7 @@ what a real run would do.
 | Change what the GitHub App's tokens may do | `github_app_token_permissions` (and the App's own permissions, which it cannot exceed) | `--tags broker` |
 | Allow agents another website | `sandbox_extra_allowed_domains` | `--tags claude` |
 | Let an environment's sessions use a tool without asking | `allowed_tools` on the environment or setup | `--tags claude`; new sessions have it |
+| Give every login a skill, or one environment or setup's logins | `skills` (and `skills_dir`), or `skills` on the environment or setup | `--tags claude`; new sessions have it |
 | Give a container environment Docker's API | `docker: true` on the environment or setup | `--tags env_runtime,env_setup,agent_servers`; the container has it from its next start |
 | Run `podman` and `docker` without the sandbox | `podman_outside_sandbox: true` | `--tags claude`; new sessions see it |
 | Give sessions the packages token as `NODE_AUTH_TOKEN` | `npm_token_in_sessions: true` | `--tags claude`; new sessions see it |
@@ -656,6 +657,14 @@ If this folder exists beside the playbook, its contents are copied to the
 agent user: `AGENTS.md` to each nucleus (`~/workspace/AGENTS.md` and each
 container environment's), `CLAUDE.md` to each login's configuration folder,
 and `skills/` to each login's `skills/`.
+
+To pick skills by name rather than keep copies here, use `skills` in
+`group_vars/all.yml`: every login gets those, and an environment or a setup
+lists more of its own. Each is a folder on your workstation with a
+`SKILL.md`, named in `skills_dir` (`~/.claude/skills` unless you change it)
+or given as a path. One you take off the lists is removed from the logins
+the playbook gave it to; what `agent-context/skills/` copies is never
+removed.
 
 ## Secrets
 

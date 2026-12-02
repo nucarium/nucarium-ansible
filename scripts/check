@@ -123,6 +123,13 @@ refuse 'runtime is "docker", and must be host or container' '{"name": "main", "r
 refuse 'network is "open", and must be none, limited or full' '{"name": "main", "network": "open"}'
 refuse 'docker needs runtime: container, and runtime is host' '{"name": "main", "docker": true}'
 refuse 'allowed_tools is a list of Claude Code permission rules' '{"name": "main", "allowed_tools": "mcp__example"}'
+# Skills, from the stand-ins in tests/fixtures: each must be a folder with a
+# SKILL.md, and a login has one folder per name.
+fixtures="$PWD/tests/fixtures"
+refuse 'skills is a list of skills, one per line' '{"name": "main", "skills": "alpha"}'
+refuse "skill $fixtures/skills/missing has no folder at $fixtures/skills/missing on this workstation" "{\"name\": \"main\", \"skills\": [\"$fixtures/skills/missing\"]}"
+refuse "skill $fixtures/skills/no-skill-md ($fixtures/skills/no-skill-md) has no SKILL.md" "{\"name\": \"main\", \"skills\": [\"$fixtures/skills/no-skill-md\"]}"
+refuse 'more than one skill is named alpha' "{\"name\": \"main\", \"skills\": [\"$fixtures/skills/alpha\", \"$fixtures/other/alpha\"]}"
 refuse 'allowed_tools has entries that are not a permission rule' '{"name": "main", "allowed_tools": ["mcp__ok", "not a rule", "Bash(oops"]}'
 refuse 'docker is true or false, and is yes' '{"name": "second", "runtime": "container", "config_dir": "/home/agent/.claude-second", "docker": "yes"}'
 refuse 'secret_variables has names the container sets itself: DOCKER_HOST' '{"name": "second", "runtime": "container", "config_dir": "/home/agent/.claude-second", "docker": true, "secret_variables": ["DOCKER_HOST"]}'

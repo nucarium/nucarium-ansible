@@ -4,6 +4,33 @@ Every change to the settings in `group_vars/all.yml` and `inventory.ini` is
 listed here, because the installer at `nucarium.sh` and your own copy of those
 two files both depend on their names.
 
+## Skills by name, for the whole box or one setup
+
+This entry has no version number of its own: the release that carries it is
+numbered when it is published.
+
+The box can give its Claude logins skills from your workstation by name:
+some to every login, some only to an environment's or a setup's. Until now
+`agent-context/skills/` gave the same copies to every login.
+
+### Settings added
+
+| Setting | Default | What it is |
+|---|---|---|
+| `skills_dir` | `~/.claude/skills` | Where, on your workstation, a skill named in `skills` is: `<skills_dir>/<name>/`, with a `SKILL.md` in it. |
+| `skills` | none | Skills every login gets: each a name in `skills_dir`, or a path to a skill's folder (one with a `/`, or starting with `~`). Copied to each login's `skills/<name>/`. |
+| `skills` on an environment or a setup | none | Skills its logins get on top of the box's, in the same form. A name on both lists is copied once. |
+
+The playbook stops, before it changes anything, on a skill whose folder is
+not there or has no `SKILL.md`, or on two folders with the same name for one
+login. No setting is renamed or removed.
+
+### Roles and tags
+
+| Role | What changed |
+|---|---|
+| `claude` | Copies each login's skills to its `skills/<name>/`, after `agent-context/skills/` (a skill of the same name is the settings'), and keeps the names it copied in `skills/.nucarium-skills`. A skill taken off the settings is removed from the logins it was copied to; nothing else in `skills/` is. Run `--tags claude`; new sessions have them. A container gets them at once: its login's `skills/` is mounted from the box. |
+
 ## Tool versions that follow the release
 
 This entry has no version number of its own: the release that carries it is
