@@ -43,6 +43,7 @@
     env_start_script: "{{ env.start_script | default('', true) }}"
     env_docker: "{{ env.docker | default(false) is sameas true }}"
     env_allowed_tools: "{{ env.allowed_tools | default([], true) }}"
+    env_skills: "{{ nucarium_env_skills[env.name] | default([]) }}"
     env_box_dir: "{{ nucarium_env_box_dir if env_github else nucarium_box_dir }}"
     env_unit: "{{ 'agent-env-' ~ env.name ~ '.service' if env_runtime == 'container' else 'agent-server@' ~ env.name ~ '.service' }}"
     env_nucleus: "{{ agent_home ~ '/workspace-' ~ env.name if env_runtime == 'container' else nucleus_root }}"
@@ -92,6 +93,17 @@
 
     - name: Check for settings the recipe no longer has
       ansible.builtin.import_tasks: ../tasks/check-retired-settings.yml
+
+    - name: Check the skills each login gets
+      ansible.builtin.import_tasks: ../tasks/check-skills.yml
+
+    - name: Check each login's skills, by name and from where
+      ansible.builtin.assert:
+        that:
+          - nucarium_env_skills | dict2items | map(attribute='value') | map('map', attribute='name') | map('list') | list
+            == environments | map(attribute='name') | map('extract', render_expected_skills | default({})) | map('default', []) | list
+          - nucarium_env_skills.values() | flatten | rejectattr('path', 'match', '^/') | list == []
+        quiet: true
 
     - name: Check each environment's secret variables have values
       ansible.builtin.import_tasks: ../tasks/check-secret-variables.yml

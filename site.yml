@@ -44,6 +44,10 @@
     # The Claude Code permission rules its sessions may use without asking,
     # beside nucleate's MCP server (allowed_tools).
     env_allowed_tools: "{{ env.allowed_tools | default([], true) }}"
+    # The skills its login gets: the box's (skills), then its own, each by
+    # name and the folder on the workstation it is copied from
+    # (tasks/check-skills.yml works them out and checks each is there).
+    env_skills: "{{ nucarium_env_skills[env.name] | default([]) }}"
     # Whether its container has a Docker-compatible API (docker: true).
     env_docker: "{{ env.docker | default(false) is sameas true }}"
     env_box_dir: "{{ nucarium_env_box_dir if env_github else nucarium_box_dir }}"
@@ -94,6 +98,10 @@
 
     - name: Say which pinned versions the settings hold back
       ansible.builtin.import_tasks: tasks/check-pins.yml
+      tags: always
+
+    - name: Check the skills each login gets
+      ansible.builtin.import_tasks: tasks/check-skills.yml
       tags: always
 
     # Not the two references a Terraform token had, which a settings file

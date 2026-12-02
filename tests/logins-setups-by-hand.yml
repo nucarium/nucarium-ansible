@@ -38,6 +38,7 @@ environments:
     docker: true
     allowed_tools:
       - mcp__claude_ai_Example__*
+    skills: [beta]
     repos:
       - other-org/tools
     secret_variables:
@@ -50,3 +51,7 @@ environments:
     secret_variables: *acme_secret_variables
     github: *acme_github
     start_script: *acme_start
+
+# Skills: the box's alpha for every login; setup tools adds beta.
+skills_dir: "{{ playbook_dir }}/fixtures/skills"
+skills: [alpha]

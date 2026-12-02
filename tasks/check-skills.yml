@@ -1,0 +1,57 @@
+---
+# The skills each environment's login gets (skills and skills_dir in
+# group_vars/all.yml, and an environment's or setup's own skills): each by
+# its name, the folder's, and the folder on the workstation it is copied
+# from. Stops, before anything on the box changes, when one is not a list of
+# names or paths, two folders have the same name, or one is missing or has no
+# SKILL.md. Imported by site.yml and by tests/render.yml; the claude role
+# copies them.
+- name: Work out each login's skills
+  ansible.builtin.set_fact:
+    nucarium_env_skills: "{{ nucarium_env_skills | default({}) | combine({env.name: nucarium_these}) }}"
+  loop: "{{ environments }}"
+  loop_control:
+    loop_var: env
+    label: "{{ env.name }}"
+  vars:
+    nucarium_entries: >-
+      {{ (skills | default([], true) if skills | default([], true) is sequence and skills | default([], true) is not string and skills | default([], true) is not mapping else ['(skills is not a list)'])
+      + (env.skills | default([], true) if env.skills | default([], true) is sequence and env.skills | default([], true) is not string and env.skills | default([], true) is not mapping else ['(skills is not a list)']) }}
+    nucarium_these: >-
+      {% set ns = namespace(out=[]) %}
+      {%- for entry in nucarium_entries %}
+        {%- set e = entry | string %}
+        {%- set path = (e if '/' in e or e.startswith('~') else (skills_dir | default('~/.claude/skills', true)) ~ '/' ~ e) | expanduser | regex_replace('/+$', '') %}
+        {%- if path not in ns.out | map(attribute='path') | list %}
+          {%- set ns.out = ns.out + [{'entry': e, 'name': path | basename, 'path': path}] %}
+        {%- endif %}
+      {%- endfor %}
+      {{- ns.out }}
+
+- name: Stop on a skill that cannot be copied
+  ansible.builtin.fail:
+    msg: >-
+      group_vars/all.yml: {{ nucarium_skill_problems | join('; ') }}. Nothing on the box has been changed.
+  when: nucarium_skill_problems | length > 0
+  vars:
+    nucarium_skill_name: '^[A-Za-z0-9][A-Za-z0-9._-]*$'
+    nucarium_skill_problems: >-
+      {% set ns = namespace(out=[]) %}
+      {%- for env_name, list in nucarium_env_skills.items() %}
+        {%- set label = nucarium_env_labels[env_name] | default('environment ' ~ env_name) %}
+        {%- for s in list %}
+          {%- if s.entry == '(skills is not a list)' %}
+            {%- set ns.out = ns.out + [label ~ ': skills is a list of skills, one per line (a name in skills_dir, or a path)'] %}
+          {%- elif s.name is not match(nucarium_skill_name) %}
+            {%- set ns.out = ns.out + [label ~ ': skill ' ~ s.entry ~ ' is not a skill' ~ "'" ~ 's name or folder'] %}
+          {%- elif not (s.path is directory) %}
+            {%- set ns.out = ns.out + [label ~ ': skill ' ~ s.entry ~ ' has no folder at ' ~ s.path ~ ' on this workstation'] %}
+          {%- elif not ((s.path ~ '/SKILL.md') is file) %}
+            {%- set ns.out = ns.out + [label ~ ': skill ' ~ s.entry ~ ' (' ~ s.path ~ ') has no SKILL.md'] %}
+          {%- endif %}
+        {%- endfor %}
+        {%- for n in list | map(attribute='name') | community.general.counter | dict2items | selectattr('value', 'gt', 1) | map(attribute='key') %}
+          {%- set ns.out = ns.out + [label ~ ': more than one skill is named ' ~ n ~ ', and a login has one folder per name'] %}
+        {%- endfor %}
+      {%- endfor %}
+      {{- ns.out | unique }}

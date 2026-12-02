@@ -57,3 +57,9 @@ render_expected_summaries:
 # Both shapes hold nucleate_version below the recipe's own pin, on purpose,
 # so the playbook names it as held back.
 render_expected_held_pins: [nucleate_version]
+
+# Each login's skills, by name.
+render_expected_skills:
+  acme-alice: [alpha]
+  tools-alice: [alpha, beta]
+  acme-bob: [alpha]
