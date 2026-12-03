@@ -4,6 +4,34 @@ Every change to the settings in `group_vars/all.yml` and `inventory.ini` is
 listed here, because the installer at `nucarium.sh` and your own copy of those
 two files both depend on their names.
 
+## Sessions that survive a restart
+
+This entry has no version number of its own: the release that carries it is
+numbered when it is published.
+
+Restarting a container environment's agent server used to end every session
+it was serving. Now they come back when they are next sent a message, with
+their conversation and their folder, for about four hours after the server
+stopped. Work that was under way stops; ask the session to carry on. Each
+server also has one session of its own in the Claude app, which does not
+count towards `capacity`.
+
+The first restart on this release still ends the sessions, because the
+server that is stopping was started by the earlier one. So pick a moment
+with none running. On the host, a restart ends its sessions as before.
+
+Going back to an earlier recipe is not smooth: once a server has kept its
+sessions, one started the earlier way refuses to start in the same folder
+("already served") for some time.
+
+No setting is added, renamed or removed.
+
+### Roles and tags
+
+| Role | What changed |
+|---|---|
+| `agent_servers` | Starts a container's server so that Claude Code keeps its sessions, and has `nucleate` keep their folders while it stops. Run `--tags workspace,agent_servers`, then restart each container's server once, with no session in it. |
+
 ## MCP servers for the whole box or one setup
 
 This entry has no version number of its own: the release that carries it is
