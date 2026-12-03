@@ -203,6 +203,17 @@ PY
 fi
 
 cd "$AGENT_SERVER_ROOT"
+# Claude Code archives a server's sessions when it stops if it was started
+# with --no-create-session-in-dir, and otherwise brings them back when a
+# server starts again in the same folder within about four hours. So a
+# container's server is started without it. That server also keeps a session
+# of its own in this folder, which counts towards its capacity and is given
+# a place of its own. On the host this folder is the nucleus, where no
+# session belongs, so there the sessions still end with the server.
+sessions=(--no-create-session-in-dir --capacity "$AGENT_SERVER_CAPACITY")
+if [ "${AGENT_SERVER_RUNTIME:-host}" = container ]; then
+  sessions=(--capacity "$((AGENT_SERVER_CAPACITY + 1))")
+fi
 # A server that went without unregistering (it crashed, or was stopped
 # before it had gone) still counts as serving this folder for several
 # minutes, and a new one exits at once with 69. Wait for that to lapse
@@ -213,9 +224,8 @@ while :; do
   status=0
   claude remote-control \
     --spawn worktree \
-    --no-create-session-in-dir \
     --no-chrome \
-    --capacity "$AGENT_SERVER_CAPACITY" \
+    "${sessions[@]}" \
     --remote-control-session-name-prefix "$AGENT_SERVER_PREFIX" || status=$?
   if [ "$status" -ne 69 ] || [ "$SECONDS" -ge "$deadline" ]; then
     exit "$status"

@@ -48,8 +48,11 @@ fi
 # waits for it to exit, within the unit's StopTimeout. Ctrl-C lets it
 # unregister; a hang-up does not, and the folder then counts as served for
 # several minutes, so the next server is refused. Hangs up on whatever is
-# left.
+# left. The sessions come back when the server starts again, so nucleate is
+# asked first to keep their folders, which Claude Code removes as it stops
+# (an older nucleate has no such command, and removes them).
 stop() {
+  nucleate keep-sessions 2> /dev/null || true
   tmux -L "$socket" send-keys -t "$name" C-c 2> /dev/null || true
   for _ in $(seq 50); do
     pgrep -f 'claude remote-control' > /dev/null || break

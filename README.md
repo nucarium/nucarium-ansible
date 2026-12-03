@@ -483,7 +483,8 @@ what a real run would do.
 | Show sessions in Watch by their names | `watch_session_names` | `--tags day2` |
 | Renew the packages token | the 1Password item | `--tags toolchain`, and `env_runtime` too if an environment runs in a container |
 
-The playbook never restarts an agent server, because that ends its sessions,
+The playbook never restarts an agent server, because that interrupts its
+sessions (on the host it ends them; in a container, see below),
 with one exception: a running container that has a folder of the broker's
 tokens other than the one its unit names, as one started by an earlier
 recipe does, is restarted. Otherwise do it yourself at a quiet moment, as
@@ -493,6 +494,13 @@ recipe does, is restarted. Otherwise do it yourself at a quiet moment, as
 systemctl --user restart agent-server@main.service
 systemctl --user restart agent-env-main.service   # an environment in a container
 ```
+
+A container environment's sessions survive a restart of its agent server.
+Each keeps its conversation and its folder, and comes back when it is next
+sent a message. Work that was under way stops, so ask the session to carry
+on. This lasts about four hours after the server stopped. The first restart
+after moving to the recipe that brought this still ends them, because the
+server that is stopping was started by the old one.
 
 Restart the unit of the environment's runtime only: starting the other one
 stops this one, sessions included.
