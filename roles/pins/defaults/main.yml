@@ -23,9 +23,9 @@
 # nucleate_sha256 for x86_64, nucleate_sha256_aarch64 for aarch64 (arm64).
 # A box downloads its own architecture's archive and refuses it unless it
 # matches. Change all three together.
-nucleate_version: "0.17.3"
-nucleate_sha256: "7b6ee3fc319d07c00d0eb0ee09e4632087a028c8c933f2a5d6e9c78c421bc893"
-nucleate_sha256_aarch64: "4aded230adc7d53d1060c4fae0f5a45150f23a621301af8b4041b204671aa009"
+nucleate_version: "0.18.0"
+nucleate_sha256: "2a043e2efe147808bd68d3bcdac257f06d6fbca86c87cb8155b013931cad9286"
+nucleate_sha256_aarch64: "07f12eabd2aba27690ee12001c03f468b8ec6579a2921ba171d3f7405246ba07"
 
 # The Go and Node versions to install for the agents. Go downloads a newer
 # toolchain by itself when a repository asks for one.
