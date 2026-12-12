@@ -1,0 +1,17 @@
+# What Codex keeps to in environment {{ env.name }}: /etc/codex/requirements.toml
+# in its container, read-only there. Neither the login's own settings nor a
+# command line changes these. Written by the Nucarium box recipe; the next
+# run rewrites this file.
+
+# The tool is the box's, at the release the recipe pins: no check for a
+# newer one at start.
+check_for_update_on_startup = false
+# The sign-in is a file in the login's folder (auth.json), which outlasts
+# the container.
+cli_auth_credentials_store = "file"
+
+[features]
+# nucleated's hooks, in hooks.json beside this file, stay on.
+hooks = true
+# No background server, which would update the tool.
+daemon_auto_start = false

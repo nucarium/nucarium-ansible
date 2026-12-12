@@ -4,6 +4,50 @@ Every change to the settings in `group_vars/all.yml` and `inventory.ini` is
 listed here, because the installer at `nucarium.sh` and your own copy of those
 two files both depend on their names.
 
+## An agent for each login, with Codex
+
+This entry has no version number of its own: the release that carries it is
+numbered when it is published.
+
+A login can now be a Codex login. A container environment with
+`agent: codex`, or a login with it under `logins`, runs Codex's own server
+in place of Claude Code's. The ChatGPT phone app reaches it, and Nucarium
+Watch shows its sessions as it shows the others. Codex is the release the
+recipe pins, in an image of its own that only such a container has,
+read-only, with its updater off. Sign each one in once with ChatGPT and pair
+your phone, as the closing message of the playbook says. A box with no Codex
+login gets nothing new and downloads nothing.
+
+### Settings added
+
+| Setting | Default | What it is |
+|---|---|---|
+| `agent` on an environment or a login | `claude-code` | Which agent the login is: `claude-code` or `codex`. A Codex login needs `runtime: container`. Written under `environments` it needs a `config_dir` named `.codex-<something>`; under `logins` its folders are `.codex-<setup>-<login>`. |
+| `codex_version` | the release's | The Codex release a Codex login runs. Set it only to hold it back or move ahead. |
+
+The playbook stops, before it changes anything, on an agent it does not
+know, and on a Codex login that is on the host, has a `capacity`, has a
+`config_dir` not named `.codex-<something>` or longer than 64 characters,
+has an `allowed_hosts` that would allow `releases.openai.com`, or has a
+`nucleate_version` older than 0.15.0. `capacity`, `allowed_tools`, `skills`
+and `mcp_servers` are Claude Code's: a Codex login gets none of them. Its
+`variables` count from its server's next start. No setting is renamed or
+removed.
+
+### Roles and tags
+
+| Role | What changed |
+|---|---|
+| `env_runtime` | With a Codex login, builds `localhost/nucarium-codex:<release>`, about 450 MB the first time. A Codex environment's proxy allows `chatgpt.com` and `auth.openai.com` in place of Claude Code's hosts, and refuses `releases.openai.com` in every network. |
+| `env_setup` | Writes a Codex environment's `config.toml` and `requirements.toml` to `/etc/nucarium/environments/<name>/codex`, root's, which its container has read-only as `/etc/codex`. |
+| `claude` | Creates each Codex login's folder, which sandboxed sessions on the host cannot read. A Codex login gets no Claude Code settings, skills or MCP servers. |
+| `workspace` | Makes `.codex`, `.agents` and `AGENTS.override.md` in a Codex environment's nucleus. Its container has them read-only, the last as `AGENTS.md` itself, so a session cannot leave settings, skills or instructions there for the next. |
+| `agent_servers` | A Codex environment's unit: Codex read-only at `/codex`, the login as `CODEX_HOME`, a host name of its own, and Codex's server in place of Claude Code's, started once the login is signed in with ChatGPT. |
+| `day2` | Writes each Codex environment into `nucleated`'s configuration with `agent = "codex"` and a check of its server, and its hooks to `/etc/codex/hooks.json`. The backup saves a Codex login's folder without its sign-ins, and the weekly clean-up removes a Codex image no container has. |
+
+To add a Codex login, run
+`--tags env_runtime,env_setup,claude,workspace,agent_servers,day2`.
+
 ## Sessions that survive a restart
 
 This entry has no version number of its own: the release that carries it is

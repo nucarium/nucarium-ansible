@@ -1,0 +1,118 @@
+#!/usr/bin/env bash
+# Runs the agent server of a container environment whose agent is Codex
+# (agent: codex): Codex's own server with remote control on, started in the
+# environment's nucleus, which is where a session started from a phone runs.
+#
+# agent-env-<name>.service starts this inside tmux, in the environment's
+# container (agent-env-hold), as agent-server is started for Claude Code.
+# Its unit sets CODEX_HOME to the login's folder and AGENT_SERVER_CODEX to
+# Codex in the box's own image of it, which the container has read-only.
+set -euo pipefail
+
+name="${AGENT_SERVER_NAME:?set by the unit}"
+nucleus="${AGENT_SERVER_NUCLEUS:?set by the unit}"
+codex="${AGENT_SERVER_CODEX:?set by the unit}"
+: "${CODEX_HOME:?set by the unit}"
+
+# After a power cut the box boots faster than the router. Codex's own host,
+# which the environment reaches whatever its network.
+until curl -s -o /dev/null --max-time 5 https://chatgpt.com/; do
+  sleep 5
+done
+
+# What a login shell has, as agent-server gives Claude Code's server:
+# /etc/profile, which sources /etc/profile.d/*.sh, where a setup or start
+# script puts PATH and service settings for every session. An operator's
+# file may fail or use an unset variable without stopping the server, and
+# the unit's PATH stays in it whatever a file does to PATH.
+unit_path=$PATH
+load_profile() {
+  [ -r /etc/profile ] || return 0
+  set +eu
+  # shellcheck disable=SC1091 # the image's, not this repository's
+  . /etc/profile
+  set -eu
+  case ":$PATH:" in
+    *":$unit_path:"*) ;;
+    *) PATH="$PATH:$unit_path" ;;
+  esac
+  export PATH
+}
+load_profile
+
+# The environment's start script (start_script), as root, at each start of
+# the container. Up to five minutes, its output in this pane; one that fails
+# or runs too long does not hold the server back. The profile is read again
+# after it, so that what it adds to /etc/profile.d counts too.
+if [ -r "${AGENT_SERVER_START:-}" ]; then
+  echo "Running the start script."
+  start_status=0
+  (cd /root && timeout --kill-after=10 300 bash "$AGENT_SERVER_START" < /dev/null) || start_status=$?
+  if [ "$start_status" -ne 0 ]; then
+    echo "The start script failed (exit code $start_status); the agent server starts anyway."
+  fi
+  load_profile
+fi
+
+# A repository added to the environment's list after its nucleus was made is
+# cloned here, inside the container, as agent-server does.
+if [ -r "${AGENT_SERVER_REPOS:-}" ]; then
+  while read -r url; do
+    [ -n "$url" ] || continue
+    repos="$nucleus/.repos"
+    if [ -e "$repos/${url#https://github.com/}" ] || [ -e "$repos/${url##*/}" ]; then
+      continue
+    fi
+    nucleate clone "$url" > /dev/null || echo "Could not clone $url into this environment's nucleus; it is tried again at the next start."
+  done < "$AGENT_SERVER_REPOS"
+fi
+
+# Only a ChatGPT login gets a server. Signed out, Codex's server stays up
+# and nothing can reach it; a login with an API key passes the status check
+# and cannot be reached from a phone. So the wait is here, with no server
+# running, and the environment shows as down until the login is there
+# (agent-env-alive).
+signed_in() {
+  "$codex" login status < /dev/null 2>&1 | grep -qx 'Logged in using ChatGPT'
+}
+said=
+until signed_in; do
+  if [ -z "$said" ]; then
+    echo "Environment $name is not signed in to Codex with ChatGPT, so its server is not running."
+    echo "Sign in, as the agent user on the box:"
+    echo "  podman exec -it agent-env-$name codex login --device-auth"
+    echo "A login with an API key cannot be reached from a phone, and gets no server."
+    echo "The server starts by itself once the login is there."
+    said=1
+  fi
+  sleep 10
+done
+
+# What a session's commands have, which Codex's server hands on from its own
+# environment: the browsers a cloud session has, the environment's own
+# GITHUB_TOKEN (a secret variable) as GH_TOKEN too where the box mints it no
+# token of its own, and the environment's variables (variables), which the
+# env_setup role writes. Claude Code's sessions get these from their
+# SessionStart hook (session-env.sh). Read as the server starts, so a
+# changed variable counts from its next start.
+export PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers
+export CHROME_PATH=/usr/bin/google-chrome
+export PUPPETEER_EXECUTABLE_PATH=/usr/bin/google-chrome
+if [ ! -r /run/agent-tokens/github ] && [ -n "${GITHUB_TOKEN:-}" ]; then
+  export GH_TOKEN="$GITHUB_TOKEN"
+fi
+variables="${AGENT_SERVER_VARIABLES:-/etc/nucarium/environments/$name/variables.sh}"
+if [ -r "$variables" ]; then
+  set +eu
+  # shellcheck disable=SC1090 # the environment's, written by the recipe
+  . "$variables"
+  set -eu
+fi
+
+# In the nucleus, which /etc/codex/config.toml trusts ahead of time: a
+# session whose client names no folder runs in the server's. The default
+# control socket, in the login's folder, is what `codex remote-control pair`
+# asks for a phone's code. This process becomes the server, so the pane ends
+# when it does.
+cd "$nucleus"
+exec "$codex" app-server --listen unix:// --remote-control

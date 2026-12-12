@@ -1,9 +1,9 @@
 ---
 # Runs a few of the system roles' task files on your workstation, with
 # stand-ins on PATH for the programs they run on a box (tailscale, pro,
-# mokutil, clevis, systemctl), so tests/test_system_tasks.py can check what
-# those programs were given and what the tasks wrote. Each part has a tag; the test gives
-# its values with -e. Nothing connects to a box.
+# mokutil, clevis, systemctl, nucleated), so tests/test_system_tasks.py can
+# check what those programs were given and what the tasks wrote. Each part
+# has a tag; the test gives its values with -e. Nothing connects to a box.
 #
 #   ansible-playbook tests/system-tasks.yml --tags tailscale -e stub_bin=... -e ...
 - name: Run system task files locally
@@ -62,3 +62,13 @@
         nucarium_container_envs: "{{ environments | map(attribute='name') | list }}"
         nucarium_container_checkouts: .worktrees/.checkouts
       tags: container_checkouts
+
+    - name: Write each Codex environment's hooks
+      ansible.builtin.import_tasks: ../roles/day2/tasks/codex-hooks.yml
+      vars:
+        nucarium_codex_envs: "{{ environments | selectattr('agent', 'defined') | selectattr('agent', 'equalto', 'codex') | map(attribute='name') | list }}"
+        nucarium_codex_etc_dir: "{{ codex_etc }}/{{ env.name }}/codex"
+        # As the user running this, where the role is the agent user and
+        # root; the file is that user's.
+        ansible_become: false
+      tags: codex_hooks

@@ -1,0 +1,24 @@
+# The Codex CLI at one pinned release (codex_version), as an image of its own
+# that holds nothing else. Built on the box by the agent user's Podman
+# (roles/env_runtime/tasks/codex.yml), only on a box with an environment
+# whose agent is Codex, and tagged with the release it holds. Such an
+# environment's container mounts the image read-only at /codex
+# (nucarium_codex_dir), so nothing in the container can write, rename or
+# replace the tool, and no other environment has it.
+#
+# The first stage is the environments' base image, for its Node and npm;
+# nothing of it is in the result.
+ARG BASE
+FROM ${BASE} AS install
+ARG CODEX_VERSION
+# npm's global layout under /codex: bin/codex, and the package under
+# lib/node_modules. The binary is an optional dependency, one package per
+# platform, so optional packages are asked for by name; the last line stops
+# the build when the binary is missing or is another release.
+RUN set -eux; \
+    test -n "$CODEX_VERSION"; \
+    npm install --global --prefix /codex --no-fund --no-audit --include=optional "@openai/codex@$CODEX_VERSION"; \
+    /codex/bin/codex --version | grep -F -- "$CODEX_VERSION"
+
+FROM scratch
+COPY --from=install /codex /

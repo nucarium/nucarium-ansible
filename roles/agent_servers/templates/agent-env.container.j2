@@ -9,7 +9,7 @@
 # Look at the server with:
 #   podman exec -it agent-env-{{ env.name }} tmux -L agent-{{ env.name }} attach
 [Unit]
-Description=Agent server {{ env.name }}: Claude Code Remote Control in the environment's container
+Description=Agent server {{ env.name }}: {{ "Codex's server" if env_agent == 'codex' else 'Claude Code Remote Control' }} in the environment's container
 Documentation=https://nucarium.dev
 # The environment's agent server on the host: never both at once
 # (agent-server-runtime says which runs).
@@ -27,8 +27,14 @@ ContainerName=agent-env-{{ env.name }}
 # Built on the box by nucarium-env-setup@{{ env.name }}; never pulled.
 Image=localhost/nucarium-env-{{ env.name }}:current
 Pull=never
+{% if env_agent == 'codex' %}
+# The box's name and the environment's: Codex's server goes by its host's
+# name, and a phone shows each login's server under it.
+HostName={{ nucarium_codex_hostname }}
+{% else %}
 # The box's name, which the Claude app shows beside the server's.
 HostName={{ inventory_hostname }}
+{% endif %}
 # An init as process 1, so a session's orphans are reaped.
 RunInit=true
 # The environment's own network, whose one way out is its proxy.
@@ -38,10 +44,18 @@ Environment={{ name }}={{ value }}
 {% endfor %}
 # Root, as in a cloud session; the agent user on the host.
 Environment=HOME=/root
+{% if env_agent == 'codex' %}
+# Codex first: the box's own image of it, mounted read-only (below).
+Environment=PATH={{ nucarium_codex_dir }}/bin:{{ nucarium_image_path }}
+# The login's folder, which Codex's hooks inherit, and by which nucleated
+# tells this login's hooks from another's.
+Environment=CODEX_HOME={{ env_config_dir }}
+{% else %}
 Environment=PATH={{ nucarium_image_path }}
 Environment=CLAUDE_CONFIG_DIR={{ env_config_dir }}
 # Claude Code is the box's, mounted read-only, and updated on the host.
 Environment=DISABLE_AUTOUPDATER=1
+{% endif %}
 # nucleate's configuration for this environment's own nucleus (env_setup).
 Environment=NUCLEATE_CONFIG=/etc/nucarium/environments/{{ env.name }}/nucleate.toml
 Environment=NUCLEATED_CONFIG={{ nucarium_nucleated_hook_dir }}/config.toml
@@ -72,16 +86,26 @@ Environment={{ name }}={{ value }}
 {% endif %}
 Environment=AGENT_SERVER_RUNTIME=container
 Environment=AGENT_SERVER_NAME={{ env.name }}
+{% if env_agent == 'codex' %}
+# Codex's server (agent-env-codex), which agent-env-hold stops as Codex's
+# and agent-env-alive looks for.
+Environment=AGENT_SERVER_AGENT=codex
+Environment=AGENT_SERVER_COMMAND={{ nucarium_lib_dir }}/agent-env-codex
+Environment=AGENT_SERVER_CODEX={{ nucarium_codex_dir }}/bin/codex
+{% else %}
 Environment=AGENT_SERVER_ROOT={{ nucarium_servers_dir }}/{{ env.name }}
 Environment=AGENT_SERVER_CAPACITY={{ env.capacity | default(12) }}
 Environment=AGENT_SERVER_PREFIX={{ inventory_hostname }}-{{ env.name }}
 Environment=AGENT_SERVER_COMMAND={{ agent_home }}/.local/bin/agent-server
+{% endif %}
 # The repositories its nucleus offers; the server clones any it lacks.
 Environment=AGENT_SERVER_REPOS=/etc/nucarium/environments/{{ env.name }}/repos
 Environment=AGENT_SERVER_NUCLEUS={{ env_nucleus }}
+{% if env_agent != 'codex' %}
 # The MCP servers its login gets beside nucleate's, which the server
 # registers at every start (env_setup).
 Environment=AGENT_SERVER_MCP=/etc/nucarium/environments/{{ env.name }}/mcp-servers.json
+{% endif %}
 # The start script, run as root in the container before its server starts,
 # when there is one (env_setup).
 Environment=AGENT_SERVER_START=/etc/nucarium/environments/{{ env.name }}/start.sh
@@ -115,10 +139,33 @@ Volume={{ env_nucleus }}:{{ env_nucleus }}
 # box, which nucleated on the host would follow.
 Volume={{ env_nucleus }}/.repos:{{ env_nucleus }}/.repos
 Volume={{ env_nucleus }}/.worktrees:{{ env_nucleus }}/.worktrees
-{% for path in nucarium_nucleus_protected %}
+{% for path in nucarium_nucleus_protected + (nucarium_codex_nucleus_protected if env_agent == 'codex' else []) %}
 Volume={{ env_nucleus }}/{{ path }}:{{ env_nucleus }}/{{ path }}:ro
 {% endfor %}
+{% if env_agent == 'codex' %}
+# What Codex reads in place of AGENTS.md where there is one: AGENTS.md itself.
+Volume={{ env_nucleus }}/AGENTS.md:{{ env_nucleus }}/{{ nucarium_codex_nucleus_override }}:ro
+{% endif %}
 PodmanArgs=$NUCARIUM_HOOK_VOLUMES
+{% if env_agent == 'codex' %}
+# The login's folder (its CODEX_HOME), writable, and all of it Codex's own:
+# its sign-in, which so outlasts the container, its transcripts, and its own
+# settings, which Codex rewrites. Nothing the recipe sets is in it.
+Volume={{ env_config_dir }}:{{ env_config_dir }}
+# What the recipe sets for Codex, where Codex reads its system settings,
+# read-only: its defaults (config.toml: no background server, the nucleus
+# trusted), what a login cannot change (requirements.toml: no update check,
+# no background server, hooks on) and nucleated's hooks (hooks.json).
+# agent-env-start refuses to start the container without them.
+Volume={{ nucarium_codex_etc_dir }}:/etc/codex:ro
+# Codex itself, at the release the recipe pins (codex_version): the box's
+# own image of it (the env_runtime role), mounted read-only at a folder of
+# its own, where nothing in the container can write, rename or replace it.
+# Only an environment whose agent is Codex has it.
+PodmanArgs=--mount=type=image,source={{ nucarium_codex_image }},destination={{ nucarium_codex_dir }}
+# The box's nucleate and nucleated, read-only.
+Volume={{ agent_home }}/.local/bin:{{ agent_home }}/.local/bin:ro
+{% else %}
 # The login's configuration folder. Read-only on top of it what every later
 # session reads as hooks, instructions or commands: settings.json,
 # CLAUDE.md, loop.md, and skills/, rules/, agents/, commands/,
@@ -136,6 +183,7 @@ Volume={{ env_config_dir }}/{{ path }}:{{ env_config_dir }}/{{ path }}:ro
 # script, read-only.
 Volume={{ agent_home }}/.local/share/claude:{{ agent_home }}/.local/share/claude:ro
 Volume={{ agent_home }}/.local/bin:{{ agent_home }}/.local/bin:ro
+{% endif %}
 # nucleated's hook: its configuration read-only, and the spool it writes,
 # the environment's own, where the hook looks for the shared one.
 Volume={{ nucarium_nucleated_hook_dir }}:{{ nucarium_nucleated_hook_dir }}:ro
@@ -158,9 +206,11 @@ Volume={{ nucarium_env_tokens_dir }}/{{ env.name }}:{{ nucarium_tokens_dir }}:ro
 Volume=/etc/nucarium/environments/{{ env.name }}:/etc/nucarium/environments/{{ env.name }}:ro
 Volume={{ nucarium_lib_dir }}:{{ nucarium_lib_dir }}:ro
 Volume={{ env_box_dir }}:{{ nucarium_box_dir }}:ro
+{% if env_agent != 'codex' %}
 # The folder the server runs in, named after the environment, which is the
 # name the Claude app shows for it. It holds the worktree hooks.
 Volume={{ nucarium_servers_dir }}/{{ env.name }}:{{ nucarium_servers_dir }}/{{ env.name }}:ro
+{% endif %}
 {% if env_docker %}
 # Docker's API (docker: true): the inner images and containers, on a volume
 # of the agent user's Podman named after the environment, kept across starts
@@ -169,7 +219,13 @@ Volume={{ nucarium_servers_dir }}/{{ env.name }}:{{ nucarium_servers_dir }}/{{ e
 Volume={{ nucarium_docker_volume_prefix }}{{ env.name }}:{{ nucarium_docker_storage }}
 Volume={{ nucarium_docker_dir }}:{{ nucarium_docker_dir }}:ro
 {% endif %}
+{% if env_agent == 'codex' %}
+# The nucleus, where Codex's server starts and a session started from a
+# phone runs.
+WorkingDir={{ env_nucleus }}
+{% else %}
 WorkingDir={{ nucarium_servers_dir }}/{{ env.name }}
+{% endif %}
 # tmux holds the server, as on the host (agent-env-hold).
 Exec={{ nucarium_lib_dir }}/agent-env-hold
 # Time for the sessions to finish what they are writing.
@@ -209,12 +265,16 @@ Slice=agents.slice
 ExecCondition={{ nucarium_lib_dir }}/agent-server-runtime is {{ env.name }} container
 # Stops with a message when the nucleus's or the login's protected files are not as they
 # should be, or there is no image yet; lists the hooks mounts.
-ExecStartPre={{ nucarium_lib_dir }}/agent-env-start {{ env.name }} {{ env_nucleus }} %t/agent-env-{{ env.name }}.volumes {{ env_config_dir }}
+ExecStartPre={{ nucarium_lib_dir }}/agent-env-start {{ env.name }} {{ env_nucleus }} %t/agent-env-{{ env.name }}.volumes {{ env_config_dir }}{{ ' codex ' ~ nucarium_codex_etc_dir ~ ' ' ~ nucarium_codex_image if env_agent == 'codex' else '' }}
 EnvironmentFile=-%t/agent-env-{{ env.name }}.volumes
 # When the environment has moved back to the host, that one starts now.
 ExecStopPost={{ nucarium_lib_dir }}/agent-server-runtime hand-over {{ env.name }} container
+{% if env_agent == 'codex' %}
+# Codex's server stays up until it is stopped; one that ends starts again.
+{% else %}
 # The server exits by design after about ten minutes with no session, and
 # starts again.
+{% endif %}
 Restart=always
 RestartSec=15
 # When the memory cap stops one session, the others carry on.

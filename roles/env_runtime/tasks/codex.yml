@@ -1,0 +1,62 @@
+---
+# The Codex CLI, for the environments whose agent is Codex (agent: codex):
+# an image of its own, at codex_version, in the agent user's Podman, which
+# each of their containers mounts read-only (agent-env.container.j2). Built
+# from the base image, which this role builds first, and built once per
+# release: a container keeps the image it started with, and gets a new
+# release at its next start. :current names the newest, so that the weekly
+# cleanup (agent-gc) knows which to keep.
+- name: The Codex image, for the agent user
+  become: true
+  become_user: "{{ agent_user }}"
+  environment:
+    XDG_RUNTIME_DIR: /run/user/{{ agent_uid }}
+  block:
+    - name: Create the Codex image's build folder
+      ansible.builtin.file:
+        path: "{{ env_runtime_codex_build_dir }}"
+        state: directory
+        mode: "0755"
+
+    - name: Copy the Codex image's Containerfile
+      ansible.builtin.copy:
+        src: codex/Containerfile
+        dest: "{{ env_runtime_codex_build_dir }}/Containerfile"
+        mode: "0644"
+
+    - name: Look for the Codex image at this release
+      ansible.builtin.command:
+        argv: [podman, image, exists, "{{ nucarium_codex_image }}"]
+      register: env_runtime_codex_found
+      check_mode: false
+      changed_when: false
+      failed_when: env_runtime_codex_found.rc not in [0, 1]
+
+    # A download of about 450 MB the first time, and at each new release.
+    - name: Build the Codex image
+      ansible.builtin.command:
+        argv:
+          - podman
+          - build
+          - --tag
+          - "{{ nucarium_codex_image }}"
+          - --build-arg=BASE={{ env_runtime_base_ref }}
+          - --build-arg=CODEX_VERSION={{ codex_version }}
+          - "{{ env_runtime_codex_build_dir }}"
+      when: env_runtime_codex_found.rc != 0
+      changed_when: true
+
+    # Both ids, the same one twice, when :current is this release already.
+    - name: Read which Codex image is the current one
+      ansible.builtin.command:
+        argv: [podman, image, inspect, --format, "{{ '{{' }}.Id{{ '}}' }}", "{{ nucarium_codex_image }}", "{{ nucarium_codex_current }}"]
+      register: env_runtime_codex_ids
+      check_mode: false
+      changed_when: false
+      failed_when: false
+
+    - name: Tag this release as the current Codex image
+      ansible.builtin.command:
+        argv: [podman, tag, "{{ nucarium_codex_image }}", "{{ nucarium_codex_current }}"]
+      when: env_runtime_codex_ids.rc != 0 or env_runtime_codex_ids.stdout_lines | unique | length != 1
+      changed_when: true

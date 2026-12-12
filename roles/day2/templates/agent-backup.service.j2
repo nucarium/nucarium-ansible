@@ -17,9 +17,15 @@ ExecStart=/usr/bin/restic backup \
   --exclude {{ dir }}/remote \
   --exclude {{ dir }}/session-env \
 {% endfor %}
+{# A Codex login's sign-ins: its own (auth.json), and its MCP servers', #}
+{# which Codex keeps in .credentials.json where there is no keyring. #}
+{% for dir in day2_codex_dirs %}
+  --exclude {{ dir }}/auth.json \
+  --exclude {{ dir }}/.credentials.json \
+{% endfor %}
   --exclude {{ day2_watch_token_file }} \
   --exclude {{ day2_notify_token_file }} \
-{% for dir in day2_claude_dirs %}
+{% for dir in day2_claude_dirs + day2_codex_dirs %}
   {{ dir }} \
 {% endfor %}
   {{ agent_home }}/.config \

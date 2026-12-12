@@ -33,6 +33,19 @@ env_runtime_proxy_claude_hosts:
   - bridge.claudeusercontent.com
   - "*.frame.claudeusercontent.com"
 
+# Codex's own hosts, which an environment whose agent is Codex reaches
+# whatever its network, in place of Claude Code's: an environment's are its
+# own agent's. What a ChatGPT login needs: chatgpt.com (the model, the relay
+# a phone reaches the server through, pairing) and auth.openai.com (signing
+# in, and staying signed in). Left out on purpose is releases.openai.com,
+# which only Codex's updater asks for. Its proxy refuses that host in every
+# network: its unit names it at an address the proxy never connects to
+# (proxy.container.j2). tasks/check-environments.yml also refuses an
+# allowed_hosts that allows it.
+env_runtime_proxy_codex_hosts:
+  - chatgpt.com
+  - auth.openai.com
+
 # Where the proxy listens: this port, on the interface the proxy container
 # gives the internal network.
 env_runtime_proxy_port: 3128
@@ -72,11 +85,12 @@ env_runtime_proxy_quadlets:
 
 # One environment's rules. limited's list is the one its sandbox would allow
 # on runtime: host (roles/claude/vars/main.yml): the cloud default list,
-# sandbox_extra_allowed_domains and the environment's allowed_hosts.
+# sandbox_extra_allowed_domains and the environment's allowed_hosts. always
+# is its agent's own hosts.
 env_runtime_proxy_rules:
   mode: "{{ env_network }}"
   allow: "{{ claude_sandbox_network.allowedDomains if env_network == 'limited' else [] }}"
-  always: "{{ env_runtime_proxy_claude_hosts }}"
+  always: "{{ env_runtime_proxy_codex_hosts if env.agent | default('') == 'codex' else env_runtime_proxy_claude_hosts }}"
 
 # The box's own addresses, which no proxy connects to in any mode: every
 # address on the box's interfaces (its tailnet's and its LAN's among them)

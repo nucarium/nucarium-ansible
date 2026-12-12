@@ -4,5 +4,9 @@
 - name: Set up nucleated and sign the box in to Nucarium Watch
   ansible.builtin.import_tasks: nucleated.yml
 
+# Once nucleated's configuration names each environment.
+- name: Write nucleated's hooks for each environment whose agent is Codex
+  ansible.builtin.import_tasks: codex-hooks.yml
+
 - name: Set up the weekly disk cleanup and the nightly backup
   ansible.builtin.import_tasks: jobs.yml

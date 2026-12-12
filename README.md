@@ -60,6 +60,19 @@ read, but it has not been run end to end on real hardware.
   leaves hooks or instructions for the next. Its server removes every MCP
   server but `nucleate`'s from the login's `.claude.json` each time it
   starts.
+- **A Codex login, if you want one.** A container environment with
+  `agent: codex` (or a login with it, under `logins`) runs Codex's own
+  server in place of Claude Code's, which the ChatGPT phone app reaches.
+  Codex is the release the recipe pins (`codex_version`), in an image of
+  its own that only such a container has, read-only, with its updater off.
+  The login is in `~agent/.codex-<name>`, signed in once with ChatGPT; what
+  the recipe sets for Codex, and `nucleated`'s hooks, are in `/etc/codex`,
+  read-only, so the login cannot switch them off. In every network it
+  reaches `chatgpt.com` and `auth.openai.com`, in place of Claude's hosts,
+  and never `releases.openai.com`, which only Codex's updater asks for.
+  It has no `capacity`, and `allowed_tools`, `skills` and `mcp_servers` are
+  Claude Code's, so it gets none of them. Watch shows it down until it is
+  signed in.
 - **Container environments of other owners, if you want them.** Three keys
   are for an environment with `runtime: container` only; the playbook
   refuses each on the host. Each is left out by default, and the
@@ -131,7 +144,8 @@ read, but it has not been run end to end on real hardware.
   WebFetch tool is not one of them, and can still fetch a page once a
   permission prompt is approved, even with `network: none`. In a container,
   every network reaches Claude's own hosts, which its agent server needs,
-  so `none` is Claude and nothing else. No network reaches a private
+  so `none` is Claude and nothing else (for a Codex login, Codex's hosts
+  and nothing else). No network reaches a private
   address, the LAN and the tailnet included, unless the environment is
   `limited` and `allowed_hosts` names the address itself (`10.0.0.5`,
   `10.0.0.5:5432`). A script or a
@@ -346,10 +360,10 @@ Roles run in this order. Each has a tag of the same name.
 | `broker` | The GitHub App key and the timer that mints fresh GitHub tokens every 20 minutes, each for named repositories and the permissions in `github_app_token_permissions`: the host's (`/run/agent-tokens/github`, for the box's `repos` and every environment's), and one for each environment that uses the App (`/run/agent-tokens/environments/<name>/github`, for its own repositories) |
 | `claude` | Claude Code (a pinned release, `claude_code_version` in `roles/claude/vars/main.yml`, checked against its manifest's SHA-256; it then updates itself) and, for each login, its settings file: sandbox (required, with no unsandboxed retry, the paths it may write, and the hosts its environment's `network` allows; off in a container, which is the boundary there), update channel, deny rules, the session hook (GitHub token and the environment's variables and, on the host, secret variables; root's, in `/usr/local/lib/nucarium/session-env.sh`) and the `nucleated hook` entries. Also your `agent-context/` files |
 | `workspace` | Downloads the pinned release of `nucleate` and `nucleated`, verifies its SHA-256, and installs both for the agent user. With an environment on the host, creates the nucleus with `nucleate init`, makes each repository available with `nucleate clone`, makes each bare repository's `hooks/`, `config` and `FETCH_HEAD` where one is missing, a link or the wrong kind (and stops on a `config` that is a link, a hard link or not a file, naming it), makes sure `AGENTS.md`, `CLAUDE.md` and `.mcp.json` are there (empty when you have none), so that the sandbox can hold them read-only, and registers the worktree hooks and the `nucleate` MCP server for each login on the host; with none, makes no nucleus and removes the host's `nucleate` config, leaving an existing `~/workspace` alone. For each container environment, its own nucleus, `~/workspace-<name>`, made and cloned on the host only while it is new, with its `.claude/`, `AGENTS.md`, `CLAUDE.md` and `.mcp.json` |
-| `env_runtime` | For environments with `runtime: container`: their base image, Ubuntu 24.04 with what a Claude Code cloud session has, for root, built by the agent user's Podman from `roles/env_runtime/files/base/Containerfile` and the pins in `group_vars/all.yml` as `localhost/nucarium-base:<hash>`, and tagged `:current`, built again only when the Containerfile or a pin changes; each one's two networks and its proxy, which never connects to the box itself or to a private address its rules do not name, with a timer of root's that tells the proxies the box's addresses again when they change (`nucarium-proxy-box`); the builder of their images (`nucarium-env-build`, with the agent user's units `nucarium-env-build@<name>` and `nucarium-env-check@<name>`); and the box's Git identity, signing key and packages token as the containers see them, root's, in `/etc/nucarium/box/`, or an environment's own identity and signing key in `/etc/nucarium/environments/<name>/box/` (for the pairs of a setup, a copy of the setup's key, kept in `/etc/nucarium/setups/<setup>/`); and each one's secret variables, as the agent user's Podman secrets. Does nothing on a box with no such environment. Runs before `env_setup` |
-| `env_setup` | Each environment's variables, setup script, start script, repository list and runtime, root's, in `/etc/nucarium/environments/<name>/`, with the secret variables of an environment on the host (`secret-variables.sh`, which only root and the agent user read), and `nucarium-env-setup@<name>.service`, which records how the script went in `/var/lib/nucarium/environments/<name>.setup.json` and never restarts an agent server. On the host it runs the script at boot and whenever it changes. In a container it builds the environment's image, `localhost/nucarium-env-<name>`, from its base image and script, on its network, whenever one of them, the variables or the network changes, and at boot does nothing when the image is up to date. Also `<name>.json` beside it, the summary `nucleated` reports to Watch: the network, the repositories, and how many hosts and variables, never their values |
-| `agent_servers` | One agent server per entry in `environments` (or per login and setup pair), under one shared memory cap: on the host `agent-server@<name>.service`, which waits while its environment's setup script runs; in a container `agent-env-<name>.service`, a quadlet unit, root's, that starts the environment's image with its own nucleus, its own folder of the broker's tokens and the box's tools mounted, and never the shared nucleus or the host's tokens. Only the unit of an environment's `runtime` is enabled, the two never run at once, and a switch takes effect when the running one stops by itself. Enabled, not started |
-| `day2` | `nucleated`: its configuration, generated from `environments`, the UPS's name, `box_notify_url`, `watch_worktree_actions` and `watch_session_names`, its unit, and the sign-in to Nucarium Watch if you gave a token, the configuration its hook reads inside a container (`~/.config/nucleated-hook/`, no token), and, with a container environment, its check of each repository's git config enforced. Also the two jobs the daemon does not own: a weekly cleanup of container images (the environments' old image tags included) and the journal, and the nightly encrypted backup if configured |
+| `env_runtime` | For environments with `runtime: container`: their base image, Ubuntu 24.04 with what a Claude Code cloud session has, for root, built by the agent user's Podman from `roles/env_runtime/files/base/Containerfile` and the pins in `group_vars/all.yml` as `localhost/nucarium-base:<hash>`, and tagged `:current`, built again only when the Containerfile or a pin changes; each one's two networks and its proxy, which never connects to the box itself or to a private address its rules do not name, with a timer of root's that tells the proxies the box's addresses again when they change (`nucarium-proxy-box`); the builder of their images (`nucarium-env-build`, with the agent user's units `nucarium-env-build@<name>` and `nucarium-env-check@<name>`); and the box's Git identity, signing key and packages token as the containers see them, root's, in `/etc/nucarium/box/`, or an environment's own identity and signing key in `/etc/nucarium/environments/<name>/box/` (for the pairs of a setup, a copy of the setup's key, kept in `/etc/nucarium/setups/<setup>/`); and each one's secret variables, as the agent user's Podman secrets. With an environment whose agent is Codex, also the image of Codex at `codex_version`, `localhost/nucarium-codex:<release>`, built from npm with the base image's Node and holding nothing else. Does nothing on a box with no such environment. Runs before `env_setup` |
+| `env_setup` | Each environment's variables, setup script, start script, repository list and runtime, root's, in `/etc/nucarium/environments/<name>/`, with the secret variables of an environment on the host (`secret-variables.sh`, which only root and the agent user read), and `nucarium-env-setup@<name>.service`, which records how the script went in `/var/lib/nucarium/environments/<name>.setup.json` and never restarts an agent server. On the host it runs the script at boot and whenever it changes. In a container it builds the environment's image, `localhost/nucarium-env-<name>`, from its base image and script, on its network, whenever one of them, the variables or the network changes, and at boot does nothing when the image is up to date. Also `<name>.json` beside it, the summary `nucleated` reports to Watch: the network, the repositories, and how many hosts and variables, never their values. For an environment whose agent is Codex, Codex's system settings too, in `/etc/nucarium/environments/<name>/codex/`, which its container has as `/etc/codex`: no background server and no update check, the nucleus trusted, hooks kept on |
+| `agent_servers` | One agent server per entry in `environments` (or per login and setup pair), under one shared memory cap: on the host `agent-server@<name>.service`, which waits while its environment's setup script runs; in a container `agent-env-<name>.service`, a quadlet unit, root's, that starts the environment's image with its own nucleus, its own folder of the broker's tokens and the box's tools mounted, and never the shared nucleus or the host's tokens. Only the unit of an environment's `runtime` is enabled, the two never run at once, and a switch takes effect when the running one stops by itself. For an environment whose agent is Codex, the container runs Codex's server (`codex app-server --listen unix:// --remote-control`, started in its nucleus once the login is signed in with ChatGPT) from the image of Codex, mounted read-only at `/codex`, under a host name of its own, `<box>-<name>`. Enabled, not started |
+| `day2` | `nucleated`: its configuration, generated from `environments`, the UPS's name, `box_notify_url`, `watch_worktree_actions` and `watch_session_names`, its unit, and the sign-in to Nucarium Watch if you gave a token, the configuration its hook reads inside a container (`~/.config/nucleated-hook/`, no token), for each environment whose agent is Codex the hooks file Codex reads (`nucleated hooks print`, as `/etc/codex/hooks.json` in its container) and a check that asks inside the container whether its server is running, and, with a container environment, its check of each repository's git config enforced. Also the two jobs the daemon does not own: a weekly cleanup of container images (the environments' old image tags included) and the journal, and the nightly encrypted backup if configured |
 
 ## Reporting to Nucarium Watch
 
@@ -430,6 +444,7 @@ The playbook prints these, filled in for your box, when it finishes.
 | Registering the agents' signing key on GitHub | It uses your own GitHub sign-in, which never goes on the box. |
 | Signing each agent server in to Claude, and authorising connectors with `/mcp` | Each is a sign-in in your browser. |
 | Starting each agent server once by hand | The first start asks whether to trust the folder and to enable Remote Control, and waits for you to answer in a terminal. In a container the same two answers are given inside it, with `podman exec`. |
+| Signing a Codex login in with ChatGPT (`codex login --device-auth`) and pairing your phone (`codex remote-control pair`) | The sign-in is in your browser, and the pairing code goes into the ChatGPT app on your phone. |
 | `nucleate login`, unless you gave a token | Approving a box is your decision, made in the Watch console. |
 | Attaching the disk-header backup to the passphrase in your password manager, then deleting it | The file must end up somewhere only you can reach. |
 | The power-cut test | Someone has to pull the plug. |
@@ -473,6 +488,8 @@ what a real run would do.
 | Give a container environment its own repositories, secret variables, GitHub identity or start script | `repos`, `secret_variables`, `github` or `start_script` on the environment, and the values of its secret variables in your file of environment secrets | `--tags broker,claude,env_runtime,env_setup,workspace,agent_servers`; the container takes them up at its next start, and the host's new sessions see what they may not read. With a new `github`, register its signing key as the closing message says |
 | Follow a repository to another Playwright | `playwright_version` in your settings (it is the release's until you set it) | `--tags cloud_parity`, and `env_runtime` too if an environment runs in a container |
 | Run an environment in its own container, or back on the host | `runtime` on the environment (a container one needs its own `config_dir`) | `--tags env_runtime,env_setup,claude,workspace,agent_servers,day2`. The first build of the base image takes a while. The switch takes effect when the running server stops by itself, or when you restart it; never while a session runs. The first time, sign it in by hand (the closing message says how) |
+| Add a Codex login | `agent: codex` on a container environment, with a `config_dir` named `.codex-<something>`, or on a login under `logins` | `--tags env_runtime,env_setup,claude,workspace,agent_servers,day2`. The first build of Codex's image downloads about 450 MB. Then start it, sign it in with ChatGPT and pair your phone, as the closing message says |
+| Move Codex to another release | Nothing: a newer release of the recipe brings it. To move ahead of it, `codex_version` in your settings | `--tags env_runtime,agent_servers`; each container has it from its next start |
 | Add a second Claude login | `environments` | `--tags claude,workspace,env_setup,agent_servers,day2`, then sign it in and start it by hand |
 | Let several logins each work in several setups | `logins` and `setups` in place of `environments`, and each setup's secret values as `setup_secrets` | The whole playbook, then sign in each new pair and start it by hand, and register each setup's signing key, as the closing message says |
 | Change an environment's capacity or the memory cap | `environments`, `agents_memory_*` | `--tags agent_servers`, then restart that server |
@@ -529,6 +546,15 @@ podman exec -it agent-env-main tmux -L agent-main attach   # the server's own ou
 podman exec -it agent-env-main bash                        # a shell where its sessions run
 journalctl --user -u nucarium-env-build@main               # the setup script, as built into the image
 podman images localhost/nucarium-env-main                  # its images; :current is the one in use
+```
+
+In one whose agent is Codex, also:
+
+```bash
+podman exec agent-env-main codex login status              # is it signed in, and how
+podman exec -it agent-env-main codex remote-control pair   # a code for another phone
+podman exec agent-env-main /usr/local/lib/nucarium/agent-env-alive && echo up   # what nucleated asks
+podman images localhost/nucarium-codex                     # Codex's image; one tag per release
 ```
 
 As yourself, for the setup script's output:
@@ -740,8 +766,9 @@ PATH="$PWD/.venv/bin:$PATH" scripts/check
 It syntax-checks both playbooks, runs `ansible-lint`, `yamllint` and
 `shellcheck`, fails if a dry run would read the result of a command it
 skipped, and renders every template from the example settings into
-`out/render/`, in three shapes, so you can read exactly what a box would
-receive. It reads `nucleated`'s rendered configuration back as TOML and
+`out/render/`, in several shapes, one of them with Codex logins, so you can
+read exactly what a box would receive. It reads `nucleated`'s rendered
+configuration back as TOML and
 checks it against the settings, asks the rendered token minter which
 repositories and permissions each GitHub token would be for, checks each
 environment's sandbox network and what its commands may not read or write,

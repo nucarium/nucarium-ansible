@@ -1,0 +1,36 @@
+---
+# A shape to render with Codex logins: two setups, both in containers, and
+# two logins. alice is a Claude login in work; carol is a Codex login
+# (agent: codex) in both, which makes work-alice, work-carol and
+# quiet-carol. work has what only a Claude login gets (allowed_tools, a
+# skill, an MCP server), which carol's environments leave out; quiet reaches
+# nothing but its agent's own hosts, and has a start script. scripts/check
+# renders this with codex-expected.yml.
+setups:
+  - name: work
+    runtime: container
+    allowed_hosts: [api.example.com]
+    allowed_tools:
+      - mcp__claude_ai_Example__*
+    skills: [beta]
+    mcp_servers:
+      - name: work-api
+        url: https://api.example.com/mcp
+    variables:
+      NODE_ENV: development
+  - name: quiet
+    runtime: container
+    network: none
+    start_script: |
+      service postgresql start
+logins:
+  - name: alice
+    capacity: 4
+    setups: [work]
+  - name: carol
+    agent: codex
+    setups: [work, quiet]
+
+# Skills: the box's alpha for every Claude login; setup work adds beta.
+skills_dir: "{{ playbook_dir }}/fixtures/skills"
+skills: [alpha]

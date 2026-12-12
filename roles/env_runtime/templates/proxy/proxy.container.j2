@@ -16,6 +16,11 @@ Network={{ env_runtime_egress_network }}.network
 Environment=NUCARIUM_PROXY_INTERFACE={{ env_runtime_proxy_interface }}
 Environment=NUCARIUM_PROXY_PORT={{ env_runtime_proxy_port }}
 Volume={{ env_runtime_proxy_rules_dir }}:/etc/nucarium-proxy:ro
+{% if env.agent | default('') == 'codex' %}
+# The host Codex's updater asks for, which this proxy is told is at an
+# address it never connects to: refused in every network, full among them.
+PodmanArgs=--add-host={{ nucarium_codex_updater_host }}:127.0.0.1
+{% endif %}
 ReadOnly=true
 NoNewPrivileges=true
 DropCapability=ALL

@@ -65,6 +65,7 @@
         - "{{ nucarium_servers_dir }}"
       when: agent_servers_in_containers | length > 0
 
+    # Claude Code's servers only: Codex's server runs in its nucleus.
     - name: Create each server's folder
       become: true
       ansible.builtin.file:
@@ -73,7 +74,7 @@
         owner: root
         group: root
         mode: "0755"
-      loop: "{{ agent_servers_in_containers }}"
+      loop: "{{ agent_servers_in_containers | rejectattr('name', 'in', nucarium_codex_envs) | list }}"
       loop_control:
         loop_var: env
         label: "{{ env.name }}"
@@ -87,7 +88,7 @@
         owner: root
         group: root
         mode: "0644"
-      loop: "{{ agent_servers_in_containers }}"
+      loop: "{{ agent_servers_in_containers | rejectattr('name', 'in', nucarium_codex_envs) | list }}"
       loop_control:
         loop_var: env
         label: "{{ env.name }}"

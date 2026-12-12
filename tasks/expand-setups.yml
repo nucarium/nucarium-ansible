@@ -1,9 +1,10 @@
 ---
 # Turns logins and setups (group_vars/all.yml) into environments: one for
 # each setup a login lists, named <setup>-<login>, with the setup's keys, the
-# login's capacity and a config_dir of its own. Everything after this reads
-# environments as if each pair had been written there by hand. Without
-# setups or logins it does nothing, and environments is as written.
+# login's agent and capacity and a config_dir of its own, named after its
+# agent: .claude-<setup>-<login>, or .codex-<setup>-<login>. Everything after
+# this reads environments as if each pair had been written there by hand.
+# Without setups or logins it does nothing, and environments is as written.
 # Imported first by site.yml, tagged always so that a run of one part
 # (--tags) sees the same environments and removes none of them, and by
 # tests/render.yml.
@@ -21,7 +22,7 @@
     # The keys a setup may have: an environment's, less what belongs to the
     # login or is worked out for each pair.
     setups_known_keys: [name, runtime, network, allowed_hosts, variables, setup_script, repos, secret_variables, github, start_script, docker, allowed_tools, skills, mcp_servers]
-    setups_login_keys: [name, capacity, setups]
+    setups_login_keys: [name, agent, capacity, setups]
     setups_list: "{{ setups if setups is defined and setups is sequence and setups is not string and setups is not mapping else [] }}"
     logins_list: "{{ logins if logins is defined and logins is sequence and logins is not string and logins is not mapping else [] }}"
     setups_names: "{{ setups_list | select('mapping') | map(attribute='name', default='') | map('string') | list }}"
@@ -42,7 +43,7 @@
         {%- else %}
           {%- if s.name is not defined or s.name is not string or s.name is not match(setups_name) %}{% set ns.out = ns.out + [label ~ ': name is a short label of lower-case letters, digits and hyphens'] %}{% endif %}
           {%- set unknown = s.keys() | map('string') | difference(setups_known_keys) | sort %}
-          {%- if unknown %}{% set ns.out = ns.out + [label ~ ': it has keys a setup does not take: ' ~ (unknown | join(', ')) ~ ' (it takes ' ~ (setups_known_keys | join(', ')) ~ '; capacity belongs to a login, and each pair' ~ "'" ~ 's config_dir is worked out)'] %}{% endif %}
+          {%- if unknown %}{% set ns.out = ns.out + [label ~ ': it has keys a setup does not take: ' ~ (unknown | join(', ')) ~ ' (it takes ' ~ (setups_known_keys | join(', ')) ~ '; agent and capacity belong to a login, and each pair' ~ "'" ~ 's config_dir is worked out)'] %}{% endif %}
         {%- endif %}
       {%- endfor %}
       {%- for n in setups_names | community.general.counter | dict2items | selectattr('value', 'gt', 1) | map(attribute='key') %}{% set ns.out = ns.out + ['more than one setup is named ' ~ n] %}{% endfor %}
@@ -98,7 +99,8 @@
       {% set ns = namespace(out=[]) %}
       {%- for l in logins %}{% for s in l.setups | unique %}
         {%- set pair = s ~ '-' ~ l.name %}
-        {%- set e = (setups | selectattr('name', 'equalto', s) | first) | combine({'name': pair, 'config_dir': '/home/' ~ agent_user ~ '/.claude-' ~ pair, 'setup': s, 'login': l.name}) %}
+        {%- set e = (setups | selectattr('name', 'equalto', s) | first) | combine({'name': pair, 'config_dir': '/home/' ~ agent_user ~ '/.' ~ nucarium_agent_logins.get(l.agent | default(nucarium_default_agent, true) | string, 'claude') ~ '-' ~ pair, 'setup': s, 'login': l.name}) %}
+        {%- set e = e | combine({'agent': l.agent}) if l.agent is defined else e %}
         {%- set ns.out = ns.out + [e | combine({'capacity': l.capacity}) if l.capacity is defined else e] %}
       {%- endfor %}{% endfor %}
       {{- ns.out }}

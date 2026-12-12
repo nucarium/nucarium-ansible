@@ -75,13 +75,29 @@
         mode: "0755"
 
     # One configuration folder per Claude login: ~/.claude for the first
-    # environment, and each other environment's config_dir.
+    # environment, and each other environment's config_dir. Everything this
+    # role gives a login is Claude Code's, so an environment of another
+    # agent gets none of it (claude_environments).
     - name: Create each login's configuration folder
       ansible.builtin.file:
         path: "{{ env_config_dir }}/skills"
         state: directory
         mode: "0755"
-      loop: "{{ environments }}"
+      loop: "{{ claude_environments }}"
+      loop_control:
+        loop_var: env
+        label: "{{ env.name }}"
+
+    # A Codex login's folder (its CODEX_HOME), the agent user's alone: its
+    # sign-in is a file there, and Codex writes its own settings beside it.
+    # Empty until the owner signs in; the recipe writes nothing into it, and
+    # sets Codex up in /etc/codex instead (the env_setup role).
+    - name: Create each Codex login's folder
+      ansible.builtin.file:
+        path: "{{ env_config_dir }}"
+        state: directory
+        mode: "0700"
+      loop: "{{ environments | selectattr('name', 'in', nucarium_codex_envs) | list }}"
       loop_control:
         loop_var: env
         label: "{{ env.name }}"
@@ -93,7 +109,7 @@
         path: "{{ env_config_dir }}/{{ pair.1 }}"
         state: directory
         mode: "0755"
-      loop: "{{ environments | selectattr('name', 'in', nucarium_container_envs) | product(claude_login_dirs) | list }}"
+      loop: "{{ claude_environments | selectattr('name', 'in', nucarium_container_envs) | product(claude_login_dirs) | list }}"
       loop_control:
         loop_var: pair
         label: "{{ pair.0.name }}: {{ pair.1 }}"
@@ -172,7 +188,7 @@
         src: settings.json.j2
         dest: "{{ env_config_dir }}/settings.json"
         mode: "0644"
-      loop: "{{ environments }}"
+      loop: "{{ claude_environments }}"
       loop_control:
         loop_var: env
         label: "{{ env.name }}"
@@ -229,7 +245,7 @@
         src: "{{ playbook_dir }}/agent-context/CLAUDE.md"
         dest: "{{ env_config_dir }}/CLAUDE.md"
         mode: "0644"
-      loop: "{{ environments }}"
+      loop: "{{ claude_environments }}"
       loop_control:
         loop_var: env
         label: "{{ env.name }}"
@@ -243,7 +259,7 @@
         content: ""
         dest: "{{ env_config_dir }}/CLAUDE.md"
         mode: "0644"
-      loop: "{{ environments | selectattr('name', 'in', nucarium_container_envs) | list }}"
+      loop: "{{ claude_environments | selectattr('name', 'in', nucarium_container_envs) | list }}"
       loop_control:
         loop_var: env
         label: "{{ env.name }}"
@@ -257,7 +273,7 @@
         content: ""
         dest: "{{ env_config_dir }}/loop.md"
         mode: "0644"
-      loop: "{{ environments | selectattr('name', 'in', nucarium_container_envs) | list }}"
+      loop: "{{ claude_environments | selectattr('name', 'in', nucarium_container_envs) | list }}"
       loop_control:
         loop_var: env
         label: "{{ env.name }}"
@@ -267,7 +283,7 @@
         src: "{{ playbook_dir }}/agent-context/skills/"
         dest: "{{ env_config_dir }}/skills/"
         mode: preserve
-      loop: "{{ environments }}"
+      loop: "{{ claude_environments }}"
       loop_control:
         loop_var: env
         label: "{{ env.name }}"
@@ -281,7 +297,7 @@
     - name: Read which skills each login was given before
       ansible.builtin.slurp:
         src: "{{ env_config_dir }}/skills/.nucarium-skills"
-      loop: "{{ environments }}"
+      loop: "{{ claude_environments }}"
       loop_control:
         loop_var: env
         label: "{{ env.name }}"
@@ -320,7 +336,7 @@
       vars:
         claude_skills_copies: >-
           {% set ns = namespace(out=[]) %}
-          {%- for e in environments %}
+          {%- for e in claude_environments %}
             {%- for s in nucarium_env_skills[e.name] | default([]) %}
               {%- set ns.out = ns.out + [{'env': e.name, 'dir': e.config_dir | default(agent_home ~ '/.claude'), 'name': s.name, 'path': s.path}] %}
             {%- endfor %}
@@ -332,7 +348,7 @@
         content: "{{ nucarium_env_skills[env.name] | default([]) | map(attribute='name') | list | to_json }}\n"
         dest: "{{ env_config_dir }}/skills/.nucarium-skills"
         mode: "0644"
-      loop: "{{ environments }}"
+      loop: "{{ claude_environments }}"
       loop_control:
         loop_var: env
         label: "{{ env.name }}"

@@ -4,7 +4,12 @@ its login's, that the container gets read-only is missing, a link or the
 wrong kind, and otherwise lists each bare repository's hooks folder to mount
 read-only.
 
-podman is a stand-in on PATH that says every image exists.
+For an environment whose agent is Codex it wants, in place of the login's
+Claude Code files, the nucleus's .codex, the three files the container has
+as /etc/codex, and the box's image of Codex.
+
+podman is a stand-in on PATH that says every image exists, or every one but
+those a test names.
 """
 
 import os
@@ -242,6 +247,121 @@ class AgentEnvStart(unittest.TestCase):
         done = self.run_start()
         self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
         self.assertIn("missing or not a folder", done.stdout)
+
+
+CODEX_IMAGE = "localhost/nucarium-codex:1.2.3"
+
+
+class AgentEnvStartCodex(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        root = self.tmp.name
+        self.nucleus = os.path.join(root, "workspace")
+        for name in (".claude", ".seeds", ".codex", ".agents", ".repos/web.git/hooks", ".worktrees"):
+            os.makedirs(os.path.join(self.nucleus, name))
+        for name in (".claude/settings.json", ".mcp.json", "AGENTS.md", "CLAUDE.md"):
+            with open(os.path.join(self.nucleus, name), "w") as f:
+                f.write("{}\n")
+        # Empty: the container has AGENTS.md mounted on it.
+        with open(os.path.join(self.nucleus, "AGENTS.override.md"), "w"):
+            pass
+        # The login's folder, with nothing of Claude Code's in it.
+        self.login = os.path.join(root, ".codex-main")
+        os.makedirs(self.login)
+        self.settings = os.path.join(root, "etc-codex")
+        os.makedirs(self.settings)
+        for name in ("config.toml", "requirements.toml", "hooks.json"):
+            with open(os.path.join(self.settings, name), "w") as f:
+                f.write("\n")
+        self.bin = os.path.join(root, "bin")
+        os.makedirs(self.bin)
+        self.podman()
+        self.env = dict(os.environ, PATH=self.bin + os.pathsep + os.environ["PATH"])
+        self.out = os.path.join(root, "volumes")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def podman(self, missing=""):
+        """A podman that has every image but the one named."""
+        path = os.path.join(self.bin, "podman")
+        with open(path, "w") as f:
+            f.write('#!/bin/sh\n[ "$1 $2" = "image exists" ] && [ "$3" = "%s" ] && exit 1\nexit 0\n' % missing)
+        os.chmod(path, stat.S_IRWXU)
+
+    def run_start(self):
+        return subprocess.run(
+            ["bash", SCRIPT, "main", self.nucleus, self.out, self.login, "codex", self.settings, CODEX_IMAGE],
+            env=self.env, capture_output=True, text=True,
+        )
+
+    def assert_refused(self, said):
+        done = self.run_start()
+        self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
+        self.assertIn(said, done.stdout)
+        self.assertFalse(os.path.exists(self.out))
+
+    def test_starts_with_a_login_folder_that_holds_nothing_of_claude_codes(self):
+        done = self.run_start()
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        hooks = os.path.join(self.nucleus, ".repos/web.git/hooks")
+        with open(self.out) as f:
+            self.assertEqual(f.read(), f"NUCARIUM_HOOK_VOLUMES=--volume={hooks}:{hooks}:ro\n")
+
+    def test_refuses_a_missing_codex_folder_in_the_nucleus(self):
+        os.rmdir(os.path.join(self.nucleus, ".codex"))
+        self.assert_refused(".codex in the nucleus is missing")
+
+    def test_refuses_the_nucleus_codex_folder_as_a_link(self):
+        os.rmdir(os.path.join(self.nucleus, ".codex"))
+        os.symlink(self.login, os.path.join(self.nucleus, ".codex"))
+        self.assert_refused(".codex in the nucleus is a link")
+
+    def test_refuses_a_missing_skills_folder_in_the_nucleus(self):
+        os.rmdir(os.path.join(self.nucleus, ".agents"))
+        self.assert_refused(".agents in the nucleus is missing")
+
+    def test_refuses_a_missing_or_linked_file_for_the_instructions_to_be_mounted_on(self):
+        override = os.path.join(self.nucleus, "AGENTS.override.md")
+        os.remove(override)
+        self.assert_refused("AGENTS.override.md in the nucleus is missing")
+        os.symlink(os.path.join(self.login, "AGENTS.md"), override)
+        self.assert_refused("AGENTS.override.md in the nucleus is a link")
+
+    def test_refuses_each_missing_file_of_codex_settings(self):
+        for name in ("config.toml", "requirements.toml", "hooks.json"):
+            with self.subTest(name=name):
+                path = os.path.join(self.settings, name)
+                os.remove(path)
+                self.assert_refused(f"{name} in Codex's settings ({self.settings}) is missing")
+                with open(path, "w") as f:
+                    f.write("\n")
+
+    def test_refuses_hooks_as_a_link(self):
+        path = os.path.join(self.settings, "hooks.json")
+        os.remove(path)
+        os.symlink(os.path.join(self.settings, "config.toml"), path)
+        self.assert_refused(f"hooks.json in Codex's settings ({self.settings}) is a link")
+
+    def test_refuses_a_missing_settings_folder(self):
+        for name in ("config.toml", "requirements.toml", "hooks.json"):
+            os.remove(os.path.join(self.settings, name))
+        os.rmdir(self.settings)
+        self.assert_refused(f"Codex's settings folder {self.settings} is missing or not a folder")
+
+    def test_refuses_without_the_image_of_codex(self):
+        self.podman(missing=CODEX_IMAGE)
+        self.assert_refused(f"the box has no image of Codex at this release ({CODEX_IMAGE})")
+
+    def test_refuses_without_the_environments_image(self):
+        self.podman(missing="localhost/nucarium-env-main:current")
+        self.assert_refused("Environment main has no image yet")
+
+    def test_refuses_a_login_folder_that_is_a_link(self):
+        moved = self.login + "-moved"
+        os.rename(self.login, moved)
+        os.symlink(moved, self.login)
+        self.assert_refused("missing or not a folder")
 
 
 if __name__ == "__main__":

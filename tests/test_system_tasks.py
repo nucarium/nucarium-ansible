@@ -10,6 +10,8 @@ that record what they were given.
   can.
 - It stops when a TPM binding the disk already has no longer unseals, and
   says which slot to unbind.
+- Each environment whose agent is Codex gets the hooks file nucleated prints
+  for it, and no other environment gets one.
 """
 
 import json
@@ -219,6 +221,101 @@ class SystemTasks(unittest.TestCase):
         run = self.bindings(self.TPM7.replace('"7"', '"7,8"') % 1)
         self.assertNotEqual(run.returncode, 0)
         self.assertIn("bound to the TPM with PCRs 7,8", run.stdout)
+
+    # Codex's hooks.
+
+    # nucleated: `hooks print --env <name>` prints a hooks file that names
+    # the environment, and records what it was asked and with which
+    # configuration. With a file named fail beside its log, it fails.
+    NUCLEATED = """#!/bin/sh
+printf '%s\\n' "$*" "$NUCLEATED_CONFIG" >> "{log}"
+[ -e "{log}.fail" ] && {{ echo "no environment named $4" >&2; exit 1; }}
+program=nucleated
+[ -e "{log}.other" ] && program=/opt/other/nucleated
+printf '{{"hooks": {{"Stop": [{{"hooks": [{{"type": "command", "command": "%s hook Stop --agent codex --env %s"}}]}}]}}}}' "$program" "$4"
+"""
+
+    def codex_hooks(self, *args):
+        self.etc = os.path.join(self.tmp.name, "etc")
+        self.asked = os.path.join(self.tmp.name, "nucleated")
+        self.stub("nucleated", self.NUCLEATED.format(log=self.asked))
+        self.forgotten = os.path.join(self.tmp.name, "systemctl")
+        self.stub("systemctl", '#!/bin/sh\nprintf \'%s\\n\' "$*" >> "{}"\n'.format(self.forgotten))
+        for name in ("work-carol", "quiet-carol"):
+            os.makedirs(os.path.join(self.etc, name, "codex"), exist_ok=True)
+        extra = {
+            "stub_bin": self.bin,
+            "codex_etc": self.etc,
+            "agent_user": "agent",
+            "agent_uid": "1001",
+            "day2_nucleated": os.path.join(self.bin, "nucleated"),
+            "day2_nucleated_config_file": "/home/agent/.config/nucleated/config.toml",
+            "environments": [
+                {"name": "work-alice"},
+                {"name": "work-carol", "agent": "codex"},
+                {"name": "quiet-carol", "agent": "codex"},
+            ],
+        }
+        return subprocess.run(
+            ["ansible-playbook", "-i", "localhost,", PLAYBOOK, "--tags", "codex_hooks", "-e", json.dumps(extra), *args],
+            cwd=ROOT, capture_output=True, text=True,
+        )
+
+    def hooks_file(self, name):
+        return os.path.join(self.etc, name, "codex", "hooks.json")
+
+    def test_each_codex_environment_gets_the_hooks_nucleated_prints_for_it(self):
+        run = self.codex_hooks()
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        # What nucleated printed, with the box's own copy by its full path
+        # in place of its name.
+        nucleated = os.path.join(self.bin, "nucleated")
+        for name in ("work-carol", "quiet-carol"):
+            hooks = json.loads(self.read(self.hooks_file(name)))
+            self.assertEqual(
+                hooks,
+                {"hooks": {"Stop": [{"hooks": [{"type": "command", "command": f"{nucleated} hook Stop --agent codex --env {name}"}]}]}},
+            )
+            # Root's in the container, and read there by any user.
+            self.assertEqual(stat.S_IMODE(os.stat(self.hooks_file(name)).st_mode), 0o644)
+        # Asked once for each, by name, with the daemon's own configuration,
+        # and never for a login of another agent.
+        config = "/home/agent/.config/nucleated/config.toml"
+        self.assertEqual(
+            self.read(self.asked).splitlines(),
+            ["hooks print --env work-carol", config, "hooks print --env quiet-carol", config],
+        )
+        self.assertFalse(os.path.exists(os.path.join(self.etc, "work-alice")))
+        # Each unit's failed starts are forgotten once its hooks are there,
+        # and not again by a run that changes none.
+        forgotten = ["--user reset-failed agent-env-work-carol.service", "--user reset-failed agent-env-quiet-carol.service"]
+        self.assertEqual(self.read(self.forgotten).splitlines(), forgotten)
+        again = self.codex_hooks()
+        self.assertEqual(again.returncode, 0, again.stdout + again.stderr)
+        self.assertEqual(self.read(self.forgotten).splitlines(), forgotten)
+
+    def test_codex_hooks_stop_the_run_when_they_cannot_name_the_boxes_nucleated(self):
+        with open(os.path.join(self.tmp.name, "nucleated.other"), "w"):
+            pass
+        run = self.codex_hooks()
+        self.assertNotEqual(run.returncode, 0)
+        self.assertIn("cannot name the box's own nucleated", " ".join((run.stdout + run.stderr).split()))
+        self.assertFalse(os.path.exists(self.hooks_file("work-carol")))
+
+    def test_codex_hooks_stop_the_run_when_nucleated_has_none(self):
+        with open(os.path.join(self.tmp.name, "nucleated.fail"), "w"):
+            pass
+        run = self.codex_hooks()
+        self.assertNotEqual(run.returncode, 0)
+        self.assertIn("no environment named work-carol", run.stdout + run.stderr)
+        self.assertFalse(os.path.exists(self.hooks_file("work-carol")))
+
+    def test_a_dry_run_goes_on_without_hooks_for_an_environment_nucleated_does_not_know_yet(self):
+        with open(os.path.join(self.tmp.name, "nucleated.fail"), "w"):
+            pass
+        run = self.codex_hooks("--check")
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        self.assertFalse(os.path.exists(self.hooks_file("work-carol")))
 
 
 if __name__ == "__main__":

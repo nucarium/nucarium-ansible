@@ -1,12 +1,22 @@
 {% for env in environments %}
+{% set env_codex = env.agent | default('') == 'codex' %}
 
-# Environment {{ env.name }}: one Claude login and its agent server, over the
+# Environment {{ env.name }}: one {{ 'Codex' if env_codex else 'Claude' }} login and its agent server, over the
 # nucleus{{ ', in its own container' if env.runtime | default('host', true) == 'container' else '' }}.
 [[environment]]
 name = "{{ env.name }}"
 root = "{{ (agent_home ~ '/workspace-' ~ env.name) if env.runtime | default('host', true) == 'container' else nucleus_root }}"
 unit = "{{ ('agent-env-' ~ env.name ~ '.service') if env.runtime | default('host', true) == 'container' else ('agent-server@' ~ env.name ~ '.service') }}"
-agent = "claude-code"
+{% if env_codex %}
+# Whether its server is running, asked inside its container: the container
+# stays up while the login is not signed in, with no server in it, so its
+# unit does not say.
+check = "podman exec agent-env-{{ env.name }} {{ nucarium_lib_dir }}/agent-env-alive"
+{% endif %}
+agent = "{{ 'codex' if env_codex else 'claude-code' }}"
+{% if env_codex %}
+# The login's CODEX_HOME, by which a hook is told from another login's.
+{% endif %}
 config_dir = "{{ env.config_dir | default(agent_home ~ '/.claude') }}"
 {% if env.runtime | default('host', true) == 'container' and env.github is defined %}
 # Its own GitHub token, for the daemon's work in its nucleus: the box's

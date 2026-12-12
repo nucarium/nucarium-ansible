@@ -90,6 +90,22 @@
         loop_var: outer
         label: "{{ outer.0.name }}: {{ outer.1 }}"
 
+    # A Codex environment's has .codex and .agents too, where Codex reads a
+    # folder's own settings, hooks and skills: empty, and read-only in its
+    # container (nucarium_codex_nucleus_protected), which does not start
+    # without them.
+    - name: Create the folders Codex reads in each Codex environment's
+      ansible.builtin.file:
+        path: "{{ env_nucleus }}/{{ outer.1 }}"
+        state: directory
+        mode: "0755"
+      vars:
+        env: "{{ outer.0 }}"
+      loop: "{{ workspace_container_envs | selectattr('name', 'in', nucarium_codex_envs) | product(nucarium_codex_nucleus_protected) | list }}"
+      loop_control:
+        loop_var: outer
+        label: "{{ outer.0.name }}: {{ outer.1 }}"
+
     # nucleate's worktree hooks, at the paths they have in the container.
     # The container's server runs from its own folder (the agent_servers
     # role), so nothing runs these; they are what a session there finds.
@@ -152,3 +168,18 @@
       loop_control:
         loop_var: outer
         label: "{{ outer.0.name }}: {{ outer.1.path }}"
+
+    # What Codex reads in place of AGENTS.md where there is one. A Codex
+    # environment's container has the nucleus's AGENTS.md itself there,
+    # read-only (agent-env.container.j2); this is the empty file that mount
+    # sits on, and the container does not start without it.
+    - name: Create the file Codex reads ahead of the instructions in each Codex environment's
+      ansible.builtin.copy:
+        content: ""
+        dest: "{{ env_nucleus }}/{{ nucarium_codex_nucleus_override }}"
+        mode: "0644"
+        force: false
+      loop: "{{ workspace_container_envs | selectattr('name', 'in', nucarium_codex_envs) | list }}"
+      loop_control:
+        loop_var: env
+        label: "{{ env.name }}"

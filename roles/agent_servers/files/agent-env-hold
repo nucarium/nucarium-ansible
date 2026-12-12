@@ -11,6 +11,13 @@ set -euo pipefail
 name="${AGENT_SERVER_NAME:?set by the unit}"
 command="${AGENT_SERVER_COMMAND:?set by the unit}"
 socket="agent-$name"
+# The environment's agent, when it is not Claude Code (AGENT_SERVER_AGENT),
+# and the command line its server runs under, which stop waits for.
+agent="${AGENT_SERVER_AGENT:-claude-code}"
+case "$agent" in
+  codex) server='codex app-server' ;;
+  *) server='claude remote-control' ;;
+esac
 
 # GitHub Packages' token reaches the container as NODE_AUTH_TOKEN (a Podman
 # secret; env_runtime role), the name GitHub's documentation and most
@@ -50,12 +57,16 @@ fi
 # several minutes, so the next server is refused. Hangs up on whatever is
 # left. The sessions come back when the server starts again, so nucleate is
 # asked first to keep their folders, which Claude Code removes as it stops
-# (an older nucleate has no such command, and removes them).
+# (an older nucleate has no such command, and removes them). Codex's server
+# ends its sessions itself as it stops, within a second, and removes
+# nothing.
 stop() {
-  nucleate keep-sessions 2> /dev/null || true
+  if [ "$agent" = claude-code ]; then
+    nucleate keep-sessions 2> /dev/null || true
+  fi
   tmux -L "$socket" send-keys -t "$name" C-c 2> /dev/null || true
   for _ in $(seq 50); do
-    pgrep -f 'claude remote-control' > /dev/null || break
+    pgrep -f "$server" > /dev/null || break
     sleep 1
   done
   tmux -L "$socket" kill-server 2> /dev/null || true
