@@ -257,11 +257,14 @@ class AgentEnvStartCodex(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         root = self.tmp.name
         self.nucleus = os.path.join(root, "workspace")
-        for name in (".claude", ".seeds", ".codex", ".repos/web.git/hooks", ".worktrees"):
+        for name in (".claude", ".seeds", ".codex", ".agents", ".repos/web.git/hooks", ".worktrees"):
             os.makedirs(os.path.join(self.nucleus, name))
         for name in (".claude/settings.json", ".mcp.json", "AGENTS.md", "CLAUDE.md"):
             with open(os.path.join(self.nucleus, name), "w") as f:
                 f.write("{}\n")
+        # Empty: the container has AGENTS.md mounted on it.
+        with open(os.path.join(self.nucleus, "AGENTS.override.md"), "w"):
+            pass
         # The login's folder, with nothing of Claude Code's in it.
         self.login = os.path.join(root, ".codex-main")
         os.makedirs(self.login)
@@ -313,6 +316,17 @@ class AgentEnvStartCodex(unittest.TestCase):
         os.rmdir(os.path.join(self.nucleus, ".codex"))
         os.symlink(self.login, os.path.join(self.nucleus, ".codex"))
         self.assert_refused(".codex in the nucleus is a link")
+
+    def test_refuses_a_missing_skills_folder_in_the_nucleus(self):
+        os.rmdir(os.path.join(self.nucleus, ".agents"))
+        self.assert_refused(".agents in the nucleus is missing")
+
+    def test_refuses_a_missing_or_linked_file_for_the_instructions_to_be_mounted_on(self):
+        override = os.path.join(self.nucleus, "AGENTS.override.md")
+        os.remove(override)
+        self.assert_refused("AGENTS.override.md in the nucleus is missing")
+        os.symlink(os.path.join(self.login, "AGENTS.md"), override)
+        self.assert_refused("AGENTS.override.md in the nucleus is a link")
 
     def test_refuses_each_missing_file_of_codex_settings(self):
         for name in ("config.toml", "requirements.toml", "hooks.json"):

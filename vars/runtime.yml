@@ -134,10 +134,20 @@ nucarium_nucleus_protected:
   - CLAUDE.md
 
 # The same, for what only a Codex environment's nucleus has: .codex, where
-# Codex reads a folder's own settings and hooks. Empty, and read-only in the
-# container, since the recipe trusts that folder ahead of time.
+# Codex reads a folder's own settings and hooks, and .agents, where it reads
+# a folder's own skills. Each empty, and read-only in the container, since
+# the recipe trusts that folder ahead of time and a session's later ones
+# start in it.
 nucarium_codex_nucleus_protected:
   - .codex
+  - .agents
+
+# And the file Codex reads in place of a folder's AGENTS.md where there is
+# one. In a Codex environment's container it is the nucleus's AGENTS.md
+# itself, read-only, so that no session leaves instructions ahead of the
+# nucleus's for the next. On the box it is an empty file, which that mount
+# sits on.
+nucarium_codex_nucleus_override: AGENTS.override.md
 
 # Where nucleate checks a new worktree out before it moves it into its
 # session, from the nucleus's root (checkouts in its config). On the host,

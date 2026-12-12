@@ -28,8 +28,10 @@
 # For an environment whose agent is Codex, the login's folder is Codex's
 # own to write and holds none of those files; the start stops instead when:
 #
-# - .codex/ at the root of its nucleus, which the container gets read-only
-#   too, is missing, a link or not a folder.
+# - .codex/ or .agents/ at the root of its nucleus, which the container
+#   gets read-only too, is missing, a link or not a folder; or
+#   AGENTS.override.md there, which the container has AGENTS.md mounted on,
+#   is missing, a link or not a file.
 # - one of Codex's system settings the container gets read-only as
 #   /etc/codex is missing, a link or not a file: config.toml,
 #   requirements.toml and hooks.json. Without them Codex would update
@@ -98,7 +100,7 @@ fi
 if [ "$agent" = codex ]; then
   settings="${6:?usage: agent-env-start <name> <nucleus> <file> <login folder> codex <settings> <image>}"
   tool="${7:?usage: agent-env-start <name> <nucleus> <file> <login folder> codex <settings> <image>}"
-  check "$nucleus" "the nucleus" workspace d:.codex
+  check "$nucleus" "the nucleus" workspace d:.codex d:.agents f:AGENTS.override.md
   if [ -L "$settings" ] || [ ! -d "$settings" ]; then
     echo "Environment $name's agent server does not start: Codex's settings folder $settings is missing or not a folder."
     echo "The playbook's --tags env_setup,day2 makes it; then start agent-env-$name.service."

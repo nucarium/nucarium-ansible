@@ -142,6 +142,10 @@ Volume={{ env_nucleus }}/.worktrees:{{ env_nucleus }}/.worktrees
 {% for path in nucarium_nucleus_protected + (nucarium_codex_nucleus_protected if env_agent == 'codex' else []) %}
 Volume={{ env_nucleus }}/{{ path }}:{{ env_nucleus }}/{{ path }}:ro
 {% endfor %}
+{% if env_agent == 'codex' %}
+# What Codex reads in place of AGENTS.md where there is one: AGENTS.md itself.
+Volume={{ env_nucleus }}/AGENTS.md:{{ env_nucleus }}/{{ nucarium_codex_nucleus_override }}:ro
+{% endif %}
 PodmanArgs=$NUCARIUM_HOOK_VOLUMES
 {% if env_agent == 'codex' %}
 # The login's folder (its CODEX_HOME), writable, and all of it Codex's own:

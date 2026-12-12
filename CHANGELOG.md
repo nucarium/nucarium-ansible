@@ -41,7 +41,7 @@ removed.
 | `env_runtime` | With a Codex login, builds `localhost/nucarium-codex:<release>`, about 450 MB the first time. A Codex environment's proxy allows `chatgpt.com` and `auth.openai.com` in place of Claude Code's hosts, and refuses `releases.openai.com` in every network. |
 | `env_setup` | Writes a Codex environment's `config.toml` and `requirements.toml` to `/etc/nucarium/environments/<name>/codex`, root's, which its container has read-only as `/etc/codex`. |
 | `claude` | Creates each Codex login's folder, which sandboxed sessions on the host cannot read. A Codex login gets no Claude Code settings, skills or MCP servers. |
-| `workspace` | Makes `.codex` in a Codex environment's nucleus, read-only in its container. |
+| `workspace` | Makes `.codex`, `.agents` and `AGENTS.override.md` in a Codex environment's nucleus. Its container has them read-only, the last as `AGENTS.md` itself, so a session cannot leave settings, skills or instructions there for the next. |
 | `agent_servers` | A Codex environment's unit: Codex read-only at `/codex`, the login as `CODEX_HOME`, a host name of its own, and Codex's server in place of Claude Code's, started once the login is signed in with ChatGPT. |
 | `day2` | Writes each Codex environment into `nucleated`'s configuration with `agent = "codex"` and a check of its server, and its hooks to `/etc/codex/hooks.json`. The backup saves a Codex login's folder without its sign-ins, and the weekly clean-up removes a Codex image no container has. |
 

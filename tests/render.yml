@@ -1071,6 +1071,8 @@
               ['ro', render_nucleus ~ '/AGENTS.md', render_nucleus ~ '/AGENTS.md'],
               ['ro', render_nucleus ~ '/CLAUDE.md', render_nucleus ~ '/CLAUDE.md'],
               ['ro', render_nucleus ~ '/.codex', render_nucleus ~ '/.codex'],
+              ['ro', render_nucleus ~ '/.agents', render_nucleus ~ '/.agents'],
+              ['ro', render_nucleus ~ '/AGENTS.md', render_nucleus ~ '/AGENTS.override.md'],
               ['rw', env.config_dir, env.config_dir],
               ['ro', '/etc/nucarium/environments/' ~ env.name ~ '/codex', '/etc/codex'],
               ['ro', agent_home ~ '/.local/bin', agent_home ~ '/.local/bin'],
@@ -1171,9 +1173,9 @@
           # The claude role makes every folder of them.
           - agent_servers_login_protected | difference(['settings.json', 'CLAUDE.md', 'loop.md', 'skills']) | sort == claude_login_dirs | sort
           # For an environment whose agent is Codex, also what only it gets
-          # read-only: the nucleus's .codex, and the three files of
-          # /etc/codex.
-          - render_codex_checked | sort == nucarium_codex_nucleus_protected | sort
+          # read-only: the nucleus's .codex and .agents, the file its
+          # AGENTS.md is mounted on, and the three files of /etc/codex.
+          - render_codex_checked | sort == (nucarium_codex_nucleus_protected + [nucarium_codex_nucleus_override]) | sort
           - render_codex_settings_checked | sort == ['config.toml', 'hooks.json', 'requirements.toml']
         quiet: true
       vars:
