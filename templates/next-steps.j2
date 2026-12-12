@@ -15,12 +15,18 @@ The box is built. What is left needs you in person:
 {% endfor %}
 {% endif %}
 
-2. Sign each agent server in to Claude and start it once by hand, as {{ agent_user }} on the box. The first start asks questions a service cannot answer: answer y to trust the folder and to enable Remote Control, wait until it says it is connected, press Ctrl+C, then hand over to the service. An environment in a container is started first and waits, inside its container, until it is signed in; then its server asks to enable Remote Control in its tmux session (leave with Ctrl+B then D).
+2. Sign each agent server in to Claude and start it once by hand, as {{ agent_user }} on the box. The first start asks questions a service cannot answer: answer y to trust the folder and to enable Remote Control, wait until it says it is connected, press Ctrl+C, then hand over to the service. An environment in a container is started first and waits, inside its container, until it is signed in; then its server asks to enable Remote Control in its tmux session (leave with Ctrl+B then D).{{ ' A Codex login is signed in with ChatGPT, on a plan from Plus up with device-code sign-in turned on, never with an API key; its server then starts by itself, and you pair your phone with it.' if environments | selectattr('agent', 'defined') | selectattr('agent', 'equalto', 'codex') | list else '' }}
 {% for server in environments %}
 {% set dir = server.config_dir | default(agent_home ~ '/.claude') %}
 {% set env = 'CLAUDE_CONFIG_DIR=' ~ dir ~ ' ' if dir != agent_home ~ '/.claude' else '' %}
-   {{ server.name }}{{ ' (in its container)' if server.runtime | default('host', true) == 'container' else '' }}:
-{% if server.runtime | default('host', true) == 'container' %}
+   {{ server.name }}{{ ' (Codex, in its container)' if server.agent | default('') == 'codex' else ' (in its container)' if server.runtime | default('host', true) == 'container' else '' }}:
+{% if server.agent | default('') == 'codex' %}
+     systemctl --user start agent-env-{{ server.name }}.service
+     podman exec -it agent-env-{{ server.name }} codex login --device-auth
+       (open the link it prints, sign in with ChatGPT and type its code)
+     podman exec -it agent-env-{{ server.name }} codex remote-control pair
+       (a few seconds later, once its server is up: type the code it prints into the ChatGPT app on your phone)
+{% elif server.runtime | default('host', true) == 'container' %}
      systemctl --user start agent-env-{{ server.name }}.service
      podman exec -it agent-env-{{ server.name }} claude
        (sign in, trust the folder, run /mcp and authorise each connector that asks, then /exit)

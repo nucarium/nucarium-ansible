@@ -9,7 +9,7 @@
 # The playbook says, as it starts, which ones your settings hold back. Only
 # a version the recipe has checksums for builds: nucleate at any release
 # with its two checksums, playwright_version at any release, node_version at
-# 22 or 24, and the rest at the versions here.
+# 22 or 24, codex_version at any release, and the rest at the versions here.
 #
 # A role of defaults alone: site.yml lists it first, so every role, and the
 # checks before them, see them. The names are settings' names, not this
@@ -56,3 +56,11 @@ playwright_version: "1.63.0"
 chrome_for_testing_version: "153.0.8010.12"
 gradle_version: "8.14.3"
 nvm_version: "0.40.8"
+
+# The release of the Codex CLI an environment whose agent is Codex runs
+# (agent: codex), from npm (@openai/codex). Built into an image of its own,
+# which only those environments' containers have, read-only; its own updater
+# is off. A box with no such environment never downloads it. After changing
+# it, `--tags env_runtime,agent_servers` builds the new image, and each
+# container has it from its next start.
+codex_version: "0.172.0"

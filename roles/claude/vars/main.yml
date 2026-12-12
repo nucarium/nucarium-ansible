@@ -111,6 +111,9 @@ claude_sandbox_deny_in_allowed: >-
 claude_caches_made: "{{ sandbox_agent_dirs_protected + ['.cache/node/corepack'] }}"
 claude_caches_private: [.local/state/nucleated]
 
+# The environments whose agent is Claude Code: the logins this role sets up.
+claude_environments: "{{ environments | selectattr('name', 'in', nucarium_claude_envs) | list }}"
+
 # The folders of a container environment's login that its container gets
 # read-only besides skills/, which every login has (agent_servers_login_protected
 # in the agent_servers role), which every later session of the login reads
@@ -237,9 +240,14 @@ claude_sandbox_github_envs: "{{ environments | selectattr('name', 'in', nucarium
 # read the packages token from ~/.npmrc (the session hook gives it to a
 # session as NODE_AUTH_TOKEN too only with npm_token_in_sessions): hidden,
 # commits and installs would fail.
+#
+# A Codex login's whole folder: its sign-in (auth.json), and the socket its
+# server is driven through. No session on the host is that login's.
 claude_sandbox_credentials: >-
-  {{ ((environments | map(attribute='config_dir', default=agent_home ~ '/.claude') | list) + [agent_home ~ '/.claude'])
-  | unique | map('regex_replace', '$', '/.credentials.json') | list + ['~/.config/nucleated', '~/.config/.wrangler'] }}
+  {{ ((claude_environments | map(attribute='config_dir', default=agent_home ~ '/.claude') | list) + [agent_home ~ '/.claude'])
+  | unique | map('regex_replace', '$', '/.credentials.json') | list
+  + (environments | selectattr('name', 'in', nucarium_codex_envs) | map(attribute='config_dir') | list)
+  + ['~/.config/nucleated', '~/.config/.wrangler'] }}
 
 # Nor the secret variables of the environments on the host (secret_variables)
 # as files: each one's secret-variables.sh in its folder (named for every

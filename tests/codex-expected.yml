@@ -1,0 +1,23 @@
+---
+# What tests/codex.yml must render, environment by environment.
+render_expected_container_envs: [work-alice, work-carol, quiet-carol]
+
+# The environments whose agent is Codex, and each one's host name, login
+# folder and network.
+render_expected_codex_envs: [work-carol, quiet-carol]
+
+# Each settings file's permissions.allow, where it is more than nucleate's.
+# Only a Claude login has a settings file.
+render_expected_allow:
+  work-alice: [mcp__nucleate, "mcp__claude_ai_Example__*"]
+
+# Each login's skills and MCP servers, by name: Claude Code's, so carol's
+# environments have none, though setup work lists them.
+render_expected_skills:
+  work-alice: [alpha, beta]
+render_expected_mcp_servers:
+  work-alice:
+    work-api: {type: http, url: "https://api.example.com/mcp"}
+
+render_expected_start_scripts:
+  quiet-carol: "service postgresql start\n"

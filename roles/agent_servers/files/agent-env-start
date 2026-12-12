@@ -3,6 +3,7 @@
 # (its ExecStartPre), as the agent user:
 #
 #   agent-env-start <name> <nucleus> <file> [<login folder>]
+#   agent-env-start <name> <nucleus> <file> <login folder> codex <Codex's settings> <Codex's image>
 #
 # Stops the start, with a message in the unit's log, when:
 #
@@ -23,6 +24,17 @@
 #   (agent_servers_login_protected). The playbook makes all of them.
 # - the environment has no image yet: nucarium-env-setup@<name>.service
 #   builds it, and starts this unit once it is there.
+#
+# For an environment whose agent is Codex, the login's folder is Codex's
+# own to write and holds none of those files; the start stops instead when:
+#
+# - .codex/ at the root of its nucleus, which the container gets read-only
+#   too, is missing, a link or not a folder.
+# - one of Codex's system settings the container gets read-only as
+#   /etc/codex is missing, a link or not a file: config.toml,
+#   requirements.toml and hooks.json. Without them Codex would update
+#   itself and report nothing.
+# - the box has no image of Codex at the release the unit names.
 #
 # Otherwise writes <file>, which the unit reads for the container's command
 # line: a read-only mount, on top of the nucleus the container writes, of
@@ -49,6 +61,7 @@ case "$name" in -* | *[!a-z0-9-]*)
 esac
 
 login="${4:-}"
+agent="${5:-claude-code}"
 
 # check <folder> <where> <tags> <kind>:<path>...: each path in the folder is
 # there, no link, and of its kind (d a folder, f a file).
@@ -81,6 +94,23 @@ if [ -n "$login" ]; then
     echo "Environment $name's agent server does not start: its login's folder $login is missing or not a folder."
     exit 1
   fi
+fi
+if [ "$agent" = codex ]; then
+  settings="${6:?usage: agent-env-start <name> <nucleus> <file> <login folder> codex <settings> <image>}"
+  tool="${7:?usage: agent-env-start <name> <nucleus> <file> <login folder> codex <settings> <image>}"
+  check "$nucleus" "the nucleus" workspace d:.codex
+  if [ -L "$settings" ] || [ ! -d "$settings" ]; then
+    echo "Environment $name's agent server does not start: Codex's settings folder $settings is missing or not a folder."
+    echo "The playbook's --tags env_setup,day2 makes it; then start agent-env-$name.service."
+    exit 1
+  fi
+  check "$settings" "Codex's settings ($settings)" env_setup,day2 f:config.toml f:requirements.toml f:hooks.json
+  if ! podman image exists "$tool"; then
+    echo "Environment $name's agent server cannot start: the box has no image of Codex at this release ($tool)."
+    echo "The playbook's --tags env_runtime,agent_servers builds the release it pins and names it in the unit; then start agent-env-$name.service."
+    exit 1
+  fi
+elif [ -n "$login" ]; then
   check "$login" "its login's folder" claude f:settings.json f:CLAUDE.md f:loop.md d:skills d:rules d:agents d:commands d:output-styles d:plugins d:hooks d:workflows d:routines d:dev-mods
 fi
 

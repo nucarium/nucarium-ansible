@@ -11,6 +11,10 @@
 # repos, github and start_script are a container environment's alone: on
 # the host every environment shares the box's repositories, GitHub App and
 # identity. secret_variables is either's, with the same rules for its names.
+#
+# agent is claude-code or codex. A Codex environment runs in a container,
+# its config_dir is named .codex-<something>, and it has no capacity, which
+# is how many sessions Claude Code's server holds.
 - name: Try each environment's script, variables and hosts as Ansible reads them
   ansible.builtin.assert:
     that: environments[item.0][item.1] | default('') | to_json | length > 0
@@ -39,7 +43,7 @@
       {{ 'is not a set of keys such as name: and capacity:' if env is not mapping else env_problems | join('; ') }}.
   when: env is not mapping or env_problems | length > 0
   vars:
-    env_known_keys: [name, config_dir, capacity, runtime, network, allowed_hosts, variables, setup_script, repos, secret_variables, github, start_script, docker, allowed_tools, skills, mcp_servers]
+    env_known_keys: [name, config_dir, agent, capacity, runtime, network, allowed_hosts, variables, setup_script, repos, secret_variables, github, start_script, docker, allowed_tools, skills, mcp_servers]
     # The keys only an environment with runtime: container may have.
     env_container_only: "{{ ['repos', 'github', 'start_script'] | select('in', env.keys() | list) | list }}"
     # A shell variable name, as bash takes it after `export`.
@@ -53,6 +57,7 @@
     env_unit_variables: >-
       {{ ['HOME', 'PATH', 'CLAUDE_CONFIG_DIR', 'DISABLE_AUTOUPDATER', 'NUCLEATE_CONFIG', 'NUCLEATED_CONFIG', 'NPM_CONFIG_GLOBALCONFIG',
           'http_proxy', 'https_proxy', 'HTTP_PROXY', 'HTTPS_PROXY', 'no_proxy', 'NO_PROXY', 'NODE_USE_ENV_PROXY']
+      + (['CODEX_HOME'] if env_agent == 'codex' else [])
       + (nucarium_docker_env.keys() | list if env.docker | default(false) is sameas true else []) }}
     env_secret_names: "{{ env_secret_variables | map('string') | list if env_secret_variables is sequence and env_secret_variables is not string and env_secret_variables is not mapping else [] }}"
     # An address git takes as user.email: no spaces, quotes or <>.
@@ -73,20 +78,31 @@
     # Its proxy's host name, nucarium-proxy-<name>, must fit in one DNS
     # label, 63 characters.
     env_name_max: 48
+    # The box's own extra hosts, which limited reaches too.
+    env_box_hosts: "{{ sandbox_extra_allowed_domains | default([], true) | select('string') | list if sandbox_extra_allowed_domains | default([], true) is sequence and sandbox_extra_allowed_domains | default([], true) is not string else [] }}"
+    # What its login's folder is named after: its agent, else Claude Code.
+    env_login: "{{ nucarium_agent_logins.get(env_agent | string, 'claude') }}"
     env_problems: >-
       {{
         (['it has keys the recipe does not know: ' ~ (env_unknown_keys | join(', ')) ~ ' (it knows ' ~ (env_known_keys | join(', ')) ~ ')'] if env_unknown_keys else [])
       + (['its name is ' ~ (env.name | string | length) ~ ' characters long, and may be at most ' ~ env_name_max ~ ((': shorten the setup' ~ "'" ~ 's or the login' ~ "'" ~ 's name') if env.setup is defined else '')] if env.name | default('') | string | length > env_name_max else [])
       + ([('runtime is "' ~ env_runtime ~ '", and must be host or container')] if env_runtime not in ['host', 'container'] else [])
       + (['runtime is container, which needs nucleate ' ~ nucleate_minimum_for_containers ~ ' or later, and nucleate_version is ' ~ nucleate_version ~ ': from ' ~ nucleate_minimum_for_containers ~ ' nucleate and nucleated check each repository' ~ "'" ~ 's git config before they run git there, which a container can write'] if env_runtime == 'container' and nucleate_version | string is version(nucleate_minimum_for_containers, '<') else [])
+      + ([('agent is "' ~ env_agent ~ '", and must be ' ~ (nucarium_agent_logins.keys() | join(' or ')))] if env_agent is not string or env_agent not in nucarium_agent_logins else [])
+      + (['agent is codex, which needs runtime: container, and runtime is ' ~ env_runtime] if env_agent == 'codex' and env_runtime != 'container' else [])
+      + (['config_dir is ' ~ (env.config_dir | string | length) ~ ' characters long, and Codex keeps its server' ~ "'" ~ 's socket in it, which allows ' ~ nucarium_codex_home_max ~ ((': shorten the setup' ~ "'" ~ 's or the login' ~ "'" ~ 's name') if env.setup is defined else '')] if env_agent == 'codex' and env.config_dir is defined and env.config_dir | string | length > nucarium_codex_home_max else [])
+      + (['agent is codex, which needs nucleate ' ~ nucleate_minimum_for_codex ~ ' or later, and nucleate_version is ' ~ nucleate_version] if env_agent == 'codex' and nucleate_version | string is version(nucleate_minimum_for_codex, '<') else [])
+      + (['capacity is how many sessions Claude Code' ~ "'" ~ 's server holds, and agent is ' ~ env_agent ~ ': delete capacity'] if env.capacity is defined and env_agent is string and env_agent in nucarium_agent_logins and env_agent != nucarium_default_agent else [])
       + (['config_dir is ' ~ env.config_dir ~ ', and must be written plainly: no //, /./, /../ and no / at the end, so that one folder has one spelling'] if env.config_dir | default('', true) | string is match('.*(//|/[.][.]?(/|$)|.+/$)') else [])
-      + (['runtime is container, whose config_dir must be a folder of its own named .claude-<something> in the agent user' ~ "'" ~ 's home, such as /home/agent/.claude-' ~ (env.name | default('second')) ~ ', and is ' ~ env.config_dir] if env_runtime == 'container' and env.config_dir | default('', true) | string | length > 0 and env.config_dir | string | basename is not match('^\.claude-[A-Za-z0-9._-]+$') else [])
+      + (['runtime is container, whose config_dir must be a folder of its own named .' ~ env_login ~ '-<something> in the agent user' ~ "'" ~ 's home, such as /home/agent/.' ~ env_login ~ '-' ~ (env.name | default('second')) ~ ', and is ' ~ env.config_dir] if env_runtime == 'container' and env.config_dir | default('', true) | string | length > 0 and env.config_dir | string | basename is not match('^\.' ~ env_login ~ '-[A-Za-z0-9._-]+$') else [])
       + (['runtime is container, and its config_dir ' ~ env.config_dir ~ ' is also another environment' ~ "'" ~ 's'] if env_runtime == 'container' and env.config_dir | default('', true) | string | length > 0 and environments | selectattr('config_dir', 'defined') | selectattr('config_dir', 'equalto', env.config_dir) | list | length > 1 else [])
-      + (['runtime is container, which needs a config_dir of its own, such as /home/agent/.claude-' ~ (env.name | default('second')) ~ ': the first login (~/.claude) stays on the host'] if env_runtime == 'container' and env.config_dir | default('', true) | string is match('^$|^(.*/)?\.claude/?$') else [])
+      + (['runtime is container, which needs a config_dir of its own, such as /home/agent/.' ~ env_login ~ '-' ~ (env.name | default('second')) ~ ': the first login (~/.claude) stays on the host'] if env_runtime == 'container' and env.config_dir | default('', true) | string is match('^$|^(.*/)?\.claude/?$') else [])
       + ([('network is "' ~ env_network ~ '", and must be none, limited or full')] if env_network not in ['none', 'limited', 'full'] else [])
+      + (['sandbox_extra_allowed_domains allows ' ~ nucarium_codex_updater_host ~ ' with ' ~ (env_box_hosts | select('match', nucarium_codex_updater_entries) | join(', ')) ~ ', which Codex' ~ "'" ~ 's updater asks for, and network is limited, which reaches those hosts: list the hosts they are for one by one'] if env_agent == 'codex' and env_network == 'limited' and env_box_hosts | select('match', nucarium_codex_updater_entries) | list else [])
       + (['allowed_hosts is a list of hosts, one per line'] if env_allowed_hosts is string or env_allowed_hosts is mapping or env_allowed_hosts is not sequence
          else (['allowed_hosts holds more than 10000 hosts'] if env_allowed_hosts | length > 10000 else [])
             + (['allowed_hosts adds hosts to limited only, and network is ' ~ env_network] if env_allowed_hosts | length > 0 and env_network != 'limited' else [])
+            + (['allowed_hosts allows ' ~ nucarium_codex_updater_host ~ ' with ' ~ (env_allowed_hosts | select('string') | select('match', nucarium_codex_updater_entries) | join(', ')) ~ ', which Codex' ~ "'" ~ 's updater asks for: list the hosts it needs one by one'] if env_agent == 'codex' and env_allowed_hosts | select('string') | select('match', nucarium_codex_updater_entries) | list else [])
             + (['allowed_hosts allows every host with ' ~ (env_allowed_hosts | select('string') | select('match', env_any_host) | join(', ')) ~ ': to allow every host, set network: full'] if env_allowed_hosts | select('string') | select('match', env_any_host) | list else [])
             + (['allowed_hosts has entries that are not a host, *.domain or address: ' ~ ((env_allowed_hosts | reject('string') | map('string') | list) + (env_allowed_hosts | select('string') | reject('match', env_host) | list)) | join(', ')] if env_allowed_hosts | reject('string') | list or env_allowed_hosts | reject('match', env_host) | list else []))
       + (['variables is a set of NAME: value lines, and is ' ~ (env_variables | type_debug)] if env_variables is not mapping

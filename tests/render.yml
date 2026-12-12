@@ -6,6 +6,7 @@
 #   ansible-playbook tests/render.yml -e @tests/two-logins.yml
 #   ansible-playbook tests/render.yml -e @tests/three-networks.yml
 #   ansible-playbook tests/render.yml -e @tests/own-identities.yml
+#   ansible-playbook tests/render.yml -e @tests/codex.yml -e @tests/codex-expected.yml
 - name: Render the templates locally
   hosts: boxes
   connection: local
@@ -32,6 +33,7 @@
     nucleus_root: "{{ agent_home }}/workspace"
     env_config_dir: "{{ env.config_dir | default(agent_home ~ '/.claude') }}"
     env_claude: "{{ {} if env_config_dir == agent_home ~ '/.claude' else {'CLAUDE_CONFIG_DIR': env_config_dir} }}"
+    env_agent: "{{ env.agent | default(nucarium_default_agent, true) }}"
     env_runtime: "{{ env.runtime | default('host', true) }}"
     env_network: "{{ env.network | default('limited', true) }}"
     env_allowed_hosts: "{{ env.allowed_hosts | default([], true) }}"
@@ -69,6 +71,13 @@
         dest: nucleate.toml
       - src: ../roles/env_setup/templates/repos.j2
         dest: repos
+    # What only an environment whose agent is Codex has: Codex's system
+    # settings, which its container has as /etc/codex.
+    render_per_codex:
+      - src: ../roles/env_setup/templates/codex-config.toml.j2
+        dest: codex-config.toml
+      - src: ../roles/env_setup/templates/codex-requirements.toml.j2
+        dest: codex-requirements.toml
     # The container environments with a GitHub identity of their own.
     render_identity_envs: "{{ environments | selectattr('name', 'in', nucarium_container_envs) | selectattr('github', 'defined') | list }}"
     # Where the env_runtime role's files are, which its vars read.
@@ -266,6 +275,17 @@
           - render_config.environment | rejectattr('name', 'in', nucarium_container_envs) | map(attribute='root') | unique | list in [[], [nucleus_root]]
           - render_config.environment | selectattr('name', 'in', nucarium_container_envs) | map(attribute='root') | list == render_container_nuclei
           - render_config.environment | map(attribute='config_dir') | list == environments | map(attribute='config_dir', default=agent_home ~ '/.claude') | list
+          # Each names its agent. One whose agent is Codex is alive while
+          # its server runs, asked inside its container, since its unit runs
+          # with no server while the login is not signed in; the others are
+          # asked nothing more than their unit.
+          - render_config.environment | map(attribute='agent') | list == environments | map(attribute='agent', default='claude-code') | list
+          - render_config.environment | selectattr('check', 'defined') | map(attribute='name') | list == nucarium_codex_envs
+          - >-
+            render_config.environment | selectattr('check', 'defined') | map(attribute='check') | list
+            == nucarium_codex_envs | map('regex_replace', '^(.*)$', 'podman exec agent-env-\\1 /usr/local/lib/nucarium/agent-env-alive') | list
+          - nucarium_codex_envs == render_expected_codex_envs | default([])
+          - nucarium_codex_envs | difference(nucarium_container_envs) == []
           - ('ups' in render_config) == (nut_enabled | bool)
           # Worktree actions are written only when turned on.
           - ('worktree_actions' in render_config) == (watch_worktree_actions | bool)
@@ -333,6 +353,11 @@
           # Never a login's session-env folder, where the session hook leaves
           # the secret variables of an environment on the host.
           - day2_claude_dirs | map('regex_replace', '$', '/session-env') | difference(render_excluded) == []
+          # Each Codex login's folder is saved, without its sign-ins.
+          - day2_codex_dirs == environments | selectattr('name', 'in', nucarium_codex_envs) | map(attribute='config_dir') | list
+          - day2_codex_dirs | difference(render_backup) == []
+          - day2_codex_dirs | product(['/auth.json', '/.credentials.json']) | map('join') | difference(render_excluded) == []
+          - day2_claude_dirs | intersect(day2_codex_dirs) == []
         quiet: true
       vars:
         render_backup: "{{ lookup('ansible.builtin.file', render_dir ~ '/agent-backup.service').split() }}"
@@ -350,6 +375,8 @@
       loop_control:
         loop_var: outer
         label: "{{ outer.0.name }}.{{ outer.1.dest }}"
+      # Claude Code's settings file is for a Claude login.
+      when: outer.1.dest != 'settings.json' or outer.0.name in nucarium_claude_envs
 
     # The sandbox must be on, required, and offer no way around it: an agent
     # whose sandbox fails must stop, not retry the command unconfined; podman
@@ -416,7 +443,10 @@
           # No command reads the box's own sign-ins: any Claude login's,
           # this one's and every other environment's, or nucleated's folder,
           # where the Watch machine token and the notifier's token are.
-          - environments | map(attribute='config_dir', default=agent_home ~ '/.claude') | map('regex_replace', '$', '/.credentials.json') | difference(render_sandbox.filesystem.denyRead) | length == 0
+          - environments | selectattr('name', 'in', nucarium_claude_envs) | map(attribute='config_dir', default=agent_home ~ '/.claude') | map('regex_replace', '$', '/.credentials.json') | difference(render_sandbox.filesystem.denyRead) | length == 0
+          # A Codex login's whole folder, its sign-in and its server's
+          # socket in it.
+          - environments | selectattr('name', 'in', nucarium_codex_envs) | map(attribute='config_dir') | difference(render_sandbox.filesystem.denyRead) | length == 0
           - (agent_home ~ '/.claude/.credentials.json') in render_sandbox.filesystem.denyRead
           - "'~/.config/nucleated' in render_sandbox.filesystem.denyRead"
           - "'~/.config/.wrangler' in render_sandbox.filesystem.denyRead"
@@ -511,7 +541,7 @@
       vars:
         render_settings: "{{ lookup('ansible.builtin.file', render_dir ~ '/' ~ env.name ~ '.settings.json') | from_json }}"
         render_md_excludes: "{{ ['/CLAUDE.local.md', '/.worktrees/CLAUDE.md', '/.worktrees/CLAUDE.local.md', '/.worktrees/AGENTS.md', '/.worktrees/.claude/**', '/.repos/**'] | map('regex_replace', '^', env_nucleus) | list }}"
-      loop: "{{ environments | selectattr('name', 'in', nucarium_container_envs) | list }}"
+      loop: "{{ environments | selectattr('name', 'in', nucarium_container_envs) | selectattr('name', 'in', nucarium_claude_envs) | list }}"
       loop_control:
         loop_var: env
         label: "{{ env.name }}.settings.json"
@@ -541,7 +571,7 @@
           {{ ['/usr/local/lib/nucarium/session-env.sh ' ~ env.name ~ ('' if env.name in nucarium_container_envs else ' --sandbox')
               ~ (' --npm-token' if npm_token_in_sessions | default(false) else '')]
           + render_events | map('regex_replace', '^(.*)$', render_nucleated ~ ' hook \1 --env ' ~ env.name) | list }}
-      loop: "{{ environments }}"
+      loop: "{{ environments | selectattr('name', 'in', nucarium_claude_envs) | list }}"
       loop_control:
         loop_var: env
         label: "{{ env.name }}.settings.json"
@@ -793,6 +823,8 @@
       loop_control:
         loop_var: outer
         label: "{{ outer.0.name }}.{{ outer.1.dest }}"
+      # Codex's server has no server folder: it runs in the nucleus.
+      when: outer.1.dest != 'server-settings.json' or outer.0.name in nucarium_claude_envs
 
     # Everything the plan's mounts say, and nothing more: the nucleus and the
     # login's folder read-write, the environment's own spool read-write, the rest
@@ -933,10 +965,173 @@
              ['ro', '/etc/nucarium/servers/' ~ env.name, '/etc/nucarium/servers/' ~ env.name]]
           + ([['rw', 'nucarium-docker-' ~ env.name, '/var/lib/nucarium-docker'],
               ['ro', '/usr/local/lib/nucarium-docker', '/usr/local/lib/nucarium-docker']] if env_docker else []) }}
-      loop: "{{ environments | selectattr('name', 'in', nucarium_container_envs) | list }}"
+      loop: "{{ environments | selectattr('name', 'in', nucarium_container_envs) | selectattr('name', 'in', nucarium_claude_envs) | list }}"
       loop_control:
         loop_var: env
         label: "{{ env.name }}.agent-env.container"
+
+    # An environment whose agent is Codex: the same container, network,
+    # proxy, nucleus and privileges, with Codex's server in place of Claude
+    # Code's. Codex is the box's own image of it, mounted read-only and
+    # first on PATH, so nothing in the container can replace it; the login
+    # is CODEX_HOME, mounted whole and writable, at its host path, so it
+    # outlives the container; Codex's system settings and nucleated's hooks
+    # are a read-only folder at /etc/codex; the nucleus's .codex is
+    # read-only; the container has a host name of its own; and nothing of
+    # Claude Code's is set, mounted or passed.
+    - name: Check each Codex container unit
+      ansible.builtin.assert:
+        that:
+          - "('ContainerName=agent-env-' ~ env.name) in render_lines"
+          - "('Image=localhost/nucarium-env-' ~ env.name ~ ':current') in render_lines"
+          - "'Pull=never' in render_lines"
+          - "'RunInit=true' in render_lines"
+          - render_lines | select('match', 'HostName=') | list == ['HostName=' ~ inventory_hostname ~ '-' ~ env.name]
+          - render_lines | select('match', 'Network=') | list == ['Network=nucarium-' ~ env.name ~ '.network']
+          - render_lines | select('match', '(PublishPort|ExposeHostPort|Network=host|Privileged|AddCapability|SecurityLabelDisable)') | list == []
+          - render_env | dict2items | selectattr('key', 'in', env_runtime_proxy_env.keys() | list) | items2dict == env_runtime_proxy_env
+          - render_env.HOME == '/root'
+          - render_env.PATH == '/codex/bin:' ~ render_image_path ~ ':' ~ agent_home ~ '/.local/bin'
+          - render_env.CODEX_HOME == env.config_dir
+          - env.config_dir is match('^' ~ (agent_home | regex_escape) ~ '/[.]codex-[^/]+$')
+          - render_env.keys() | select('match', '(CLAUDE|DISABLE_AUTOUPDATER)') | list == []
+          - render_env.NUCLEATE_CONFIG == '/etc/nucarium/environments/' ~ env.name ~ '/nucleate.toml'
+          - render_env.NUCLEATED_CONFIG == agent_home ~ '/.config/nucleated-hook/config.toml'
+          - render_env.AGENT_SERVER_NUCLEUS == render_nucleus
+          - render_env.AGENT_SERVER_REPOS == '/etc/nucarium/environments/' ~ env.name ~ '/repos'
+          - render_env.AGENT_SERVER_START == '/etc/nucarium/environments/' ~ env.name ~ '/start.sh'
+          - render_env.AGENT_SERVER_RUNTIME == 'container'
+          - render_env.AGENT_SERVER_NAME == env.name
+          - render_env.AGENT_SERVER_AGENT == 'codex'
+          - render_env.AGENT_SERVER_COMMAND == '/usr/local/lib/nucarium/agent-env-codex'
+          - render_env.AGENT_SERVER_CODEX == '/codex/bin/codex'
+          # What Claude Code's server is told, and Codex's is not.
+          - render_env.keys() | select('match', 'AGENT_SERVER_(ROOT|PREFIX|CAPACITY|MCP)$') | list == []
+          - render_text is not search(render_shared)
+          - render_text is not search('/etc/nucarium/servers')
+          - render_text is not search('[.]local/share/claude')
+          # Codex is the image of the pinned release, by that release, never
+          # by :current, which a later run moves.
+          - >-
+            render_lines | select('match', 'PodmanArgs=') | list
+            == ['PodmanArgs=$NUCARIUM_HOOK_VOLUMES', 'PodmanArgs=--mount=type=image,source=localhost/nucarium-codex:' ~ codex_version ~ ',destination=/codex']
+          - >-
+            ('ExecStartPre=/usr/local/lib/nucarium/agent-env-start ' ~ env.name ~ ' ' ~ render_nucleus ~ ' %t/agent-env-' ~ env.name ~ '.volumes '
+            ~ env.config_dir ~ ' codex /etc/nucarium/environments/' ~ env.name ~ '/codex localhost/nucarium-codex:' ~ codex_version) in render_lines
+          - "'NoNewPrivileges=true' in render_lines"
+          - render_lines | select('match', 'DropCapability=') | list | length == 1
+          - render_lines | select('match', 'DropCapability=') | first | split('=') | last | split(' ') | sort
+            == ['AUDIT_WRITE', 'MKNOD', 'NET_RAW'] + ([] if env_docker else ['SETFCAP']) + ['SETPCAP', 'SYS_CHROOT']
+          - render_lines | select('match', 'AddDevice=') | list == (['AddDevice=/dev/net/tun'] if env_docker else [])
+          - render_lines | select('match', 'Unmask=') | list == (['Unmask=/proc/*'] if env_docker else [])
+          - render_lines | select('match', '(Mask|SeccompProfile|SecurityLabel[A-Za-z]*|GIDMap|UIDMap|UserNS|Sysctl)=') | list == []
+          - render_env | dict2items | selectattr('key', 'in', nucarium_docker_env.keys() | list) | items2dict == (nucarium_docker_env if env_docker else {})
+          - render_env.NPM_CONFIG_GLOBALCONFIG | default('') == ('' if env_github else '/etc/nucarium/box/npmrc')
+          - render_volumes | select('match', '/run/agent-tokens:') | list == []
+          - render_volumes | map('split', ':') | map('first') | list == render_mounts | map(attribute=1) | list
+          - render_volumes | map('split', ':') | map(attribute=1) | list == render_mounts | map('last') | list
+          - render_volumes | map('split', ':') | map('last') | map('regex_replace', '^/.*$', 'rw') | list == render_mounts | map('first') | list
+          - render_volumes | map('split', ':') | map(attribute=1) | select('match', '^/root(/|$)') | list == []
+          - "('WorkingDir=' ~ render_nucleus) in render_lines"
+          - "'Exec=/usr/local/lib/nucarium/agent-env-hold' in render_lines"
+          - "('Conflicts=agent-server@' ~ env.name ~ '.service') in render_lines"
+          - "('Wants=nucarium-proxy-' ~ env.name ~ '.service') in render_lines"
+          - render_lines.index('Slice=agents.slice') > render_lines.index('[Service]')
+          - "('ExecCondition=/usr/local/lib/nucarium/agent-server-runtime is ' ~ env.name ~ ' container') in render_lines"
+          - "('EnvironmentFile=-%t/agent-env-' ~ env.name ~ '.volumes') in render_lines"
+          - "('ExecStopPost=/usr/local/lib/nucarium/agent-server-runtime hand-over ' ~ env.name ~ ' container') in render_lines"
+          - "'Restart=always' in render_lines"
+          - "'StartLimitBurst=5' in render_lines"
+          - "'OOMPolicy=continue' in render_lines"
+          - "'[Install]' in render_lines"
+          - "'WantedBy=default.target' in render_lines"
+        quiet: true
+      vars:
+        render_text: "{{ lookup('ansible.builtin.file', render_dir ~ '/' ~ env.name ~ '.agent-env.container') }}"
+        render_lines: "{{ render_text.split('\n') | map('trim') | list }}"
+        render_nucleus: "{{ agent_home }}/workspace-{{ env.name }}"
+        render_shared: "{{ (nucleus_root | regex_escape) ~ '([:/\\s]|$)' }}"
+        render_env: >-
+          {{ render_lines | select('match', 'Environment=') | map('regex_replace', '^Environment=', '')
+          | map('split', '=', 1) | items2dict(key_name=0, value_name=1) }}
+        render_volumes: "{{ render_lines | select('match', 'Volume=') | map('regex_replace', '^Volume=', '') | list }}"
+        render_image_path: >-
+          {{ lookup('ansible.builtin.file', env_runtime_role_dir ~ '/files/base/Containerfile')
+          | regex_search('(?m)^ENV PATH=(\S+)', '\1') | first | replace('${NODE_VERSION}', node_version) }}
+        # Each mount: how it is mounted, its host path and its path in the
+        # container, in order. Nothing inside the login's folder is mounted
+        # again, and nothing of the box's Claude Code.
+        render_mounts: >-
+          {{ [['rw', render_nucleus, render_nucleus],
+              ['rw', render_nucleus ~ '/.repos', render_nucleus ~ '/.repos'],
+              ['rw', render_nucleus ~ '/.worktrees', render_nucleus ~ '/.worktrees'],
+              ['ro', render_nucleus ~ '/.claude', render_nucleus ~ '/.claude'],
+              ['ro', render_nucleus ~ '/.seeds', render_nucleus ~ '/.seeds'],
+              ['ro', render_nucleus ~ '/.mcp.json', render_nucleus ~ '/.mcp.json'],
+              ['ro', render_nucleus ~ '/AGENTS.md', render_nucleus ~ '/AGENTS.md'],
+              ['ro', render_nucleus ~ '/CLAUDE.md', render_nucleus ~ '/CLAUDE.md'],
+              ['ro', render_nucleus ~ '/.codex', render_nucleus ~ '/.codex'],
+              ['rw', env.config_dir, env.config_dir],
+              ['ro', '/etc/nucarium/environments/' ~ env.name ~ '/codex', '/etc/codex'],
+              ['ro', agent_home ~ '/.local/bin', agent_home ~ '/.local/bin'],
+              ['ro', agent_home ~ '/.config/nucleated-hook', agent_home ~ '/.config/nucleated-hook'],
+              ['rw', agent_home ~ '/.local/state/nucleated/spools/' ~ env.name, agent_home ~ '/.local/state/nucleated/spool']]
+          + ([] if env_github else [['ro', '/run/agent-tokens/environments/' ~ env.name, '/run/agent-tokens']])
+          + [['ro', '/etc/nucarium/environments/' ~ env.name, '/etc/nucarium/environments/' ~ env.name],
+             ['ro', '/usr/local/lib/nucarium', '/usr/local/lib/nucarium'],
+             ['ro', '/etc/nucarium/environments/' ~ env.name ~ '/box' if env_github else '/etc/nucarium/box', '/etc/nucarium/box']]
+          + ([['rw', 'nucarium-docker-' ~ env.name, '/var/lib/nucarium-docker'],
+              ['ro', '/usr/local/lib/nucarium-docker', '/usr/local/lib/nucarium-docker']] if env_docker else []) }}
+      loop: "{{ environments | selectattr('name', 'in', nucarium_codex_envs) | list }}"
+      loop_control:
+        loop_var: env
+        label: "{{ env.name }}.agent-env.container"
+
+    # What its container has as /etc/codex/config.toml and
+    # requirements.toml, read back as TOML: the nucleus trusted ahead of
+    # time, Codex's background server and its update check off, in the
+    # settings a login cannot change as well, and hooks kept on there.
+    - name: Render each Codex environment's Codex settings
+      ansible.builtin.template:
+        src: "{{ outer.1.src }}"
+        dest: "{{ render_dir }}/{{ outer.0.name }}.{{ outer.1.dest }}"
+        mode: "0600"
+      vars:
+        env: "{{ outer.0 }}"
+      loop: "{{ environments | selectattr('name', 'in', nucarium_codex_envs) | product(render_per_codex) }}"
+      loop_control:
+        loop_var: outer
+        label: "{{ outer.0.name }}.{{ outer.1.dest }}"
+
+    - name: Read them back as TOML
+      ansible.builtin.command:
+        argv:
+          - "{{ ansible_playbook_python }}"
+          - -c
+          - >-
+            import json, sys, tomllib;
+            print(json.dumps([tomllib.load(open(path, "rb")) for path in sys.argv[1:]]))
+          - "{{ render_dir }}/{{ env.name }}.codex-config.toml"
+          - "{{ render_dir }}/{{ env.name }}.codex-requirements.toml"
+      register: render_codex_settings
+      changed_when: false
+      loop: "{{ environments | selectattr('name', 'in', nucarium_codex_envs) | list }}"
+      loop_control:
+        loop_var: env
+        label: "{{ env.name }}"
+
+    - name: Check each Codex environment's Codex settings
+      ansible.builtin.assert:
+        that:
+          - "render_codex_config == {'features': {'daemon_auto_start': false}, 'projects': {agent_home ~ '/workspace-' ~ item.env.name: {'trust_level': 'trusted'}}}"
+          - "render_codex_required == {'check_for_update_on_startup': false, 'cli_auth_credentials_store': 'file', 'features': {'hooks': true, 'daemon_auto_start': false}}"
+        quiet: true
+      vars:
+        render_codex_config: "{{ (item.stdout | from_json)[0] }}"
+        render_codex_required: "{{ (item.stdout | from_json)[1] }}"
+      loop: "{{ render_codex_settings.results }}"
+      loop_control:
+        label: "{{ item.env.name }}"
 
     # An environment on the host keeps a container unit only while its
     # container still runs after a move back, and it must not start again.
@@ -975,6 +1170,11 @@
           - render_login_checked | sort == agent_servers_login_protected | sort
           # The claude role makes every folder of them.
           - agent_servers_login_protected | difference(['settings.json', 'CLAUDE.md', 'loop.md', 'skills']) | sort == claude_login_dirs | sort
+          # For an environment whose agent is Codex, also what only it gets
+          # read-only: the nucleus's .codex, and the three files of
+          # /etc/codex.
+          - render_codex_checked | sort == nucarium_codex_nucleus_protected | sort
+          - render_codex_settings_checked | sort == ['config.toml', 'hooks.json', 'requirements.toml']
         quiet: true
       vars:
         render_script: "{{ lookup('ansible.builtin.file', playbook_dir ~ '/../roles/agent_servers/files/agent-env-start') }}"
@@ -983,6 +1183,12 @@
           | split(' ') | map('regex_replace', '^[df]:', '') | list }}
         render_login_checked: >-
           {{ render_script | regex_search('(?m)^  check "\$login" "its login.s folder" \S+ (.+)$', '\1') | first
+          | split(' ') | map('regex_replace', '^[df]:', '') | list }}
+        render_codex_checked: >-
+          {{ render_script | regex_search('(?m)^  check "\$nucleus" "the nucleus" \S+ (.+)$', '\1') | first
+          | split(' ') | map('regex_replace', '^[df]:', '') | list }}
+        render_codex_settings_checked: >-
+          {{ render_script | regex_search('(?m)^  check "\$settings" "Codex.s settings [^"]*" \S+ (.+)$', '\1') | first
           | split(' ') | map('regex_replace', '^[df]:', '') | list }}
 
     # nucleate in the container works in the environment's own nucleus, and
@@ -1072,7 +1278,7 @@
         quiet: true
       vars:
         render_settings: "{{ lookup('ansible.builtin.file', render_dir ~ '/' ~ env.name ~ '.server-settings.json') | from_json }}"
-      loop: "{{ environments | selectattr('name', 'in', nucarium_container_envs) | list }}"
+      loop: "{{ environments | selectattr('name', 'in', nucarium_container_envs) | selectattr('name', 'in', nucarium_claude_envs) | list }}"
       loop_control:
         loop_var: env
         label: "{{ env.name }}.server-settings.json"
@@ -1265,6 +1471,22 @@
           {{ render_identity_envs | rejectattr('setup', 'defined') | map(attribute='name') | list
           + render_identity_envs | selectattr('setup', 'defined') | map(attribute='setup') | unique | list }}
 
+    # For each environment whose agent is Codex it says how to start it,
+    # sign it in with ChatGPT and pair a phone, in that order, and gives no
+    # other environment those commands.
+    - name: Check the closing message says how to sign each Codex login in
+      ansible.builtin.assert:
+        that:
+          - render_message | regex_findall('codex login --device-auth') | length == nucarium_codex_envs | length
+          - render_message | regex_findall('codex remote-control pair') | length == nucarium_codex_envs | length
+          - nucarium_codex_envs | map('regex_replace', '^(.*)$', 'systemctl --user start agent-env-\\1.service\n     podman exec -it agent-env-\\1 codex login --device-auth\n') | reject('in', render_message) | list == []
+          - nucarium_codex_envs | map('regex_replace', '^(.*)$', 'podman exec -it agent-env-\\1 codex remote-control pair\n') | reject('in', render_message) | list == []
+          # Signing in to Claude is for a Claude login.
+          - nucarium_codex_envs | map('regex_replace', '^(.*)$', 'agent-env-\\1 claude') | select('in', render_message) | list == []
+        quiet: true
+      vars:
+        render_message: "{{ lookup('ansible.builtin.file', render_dir ~ '/next-steps.txt') }}"
+
     # The recipe handles no Terraform token: nothing a box would receive
     # names the one an earlier copy handed out, what fetched it or the
     # helper that read it, and a box that has them loses them.
@@ -1320,6 +1542,10 @@
           nucleate_sha256: {{ workspace_nucleate_sha256 }}
           base_image: {{ env_runtime_base_ref }}
           day2_claude_dirs: {{ day2_claude_dirs | join(' ') }}
+          {% if nucarium_codex_envs %}
+          day2_codex_dirs: {{ day2_codex_dirs | join(' ') }}
+          codex_image: {{ nucarium_codex_image }}
+          {% endif %}
           clone_urls: {% for item in repos %}https://github.com/{{ item if '/' in item else github_org ~ '/' ~ item }}.git -> .repos/{{ item if '/' in item else github_org ~ '/' ~ item }}.git {% endfor %}
 
         dest: "{{ render_dir }}/derived.txt"

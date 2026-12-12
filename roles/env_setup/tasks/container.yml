@@ -102,6 +102,47 @@
     loop_var: env
     label: "{{ env.name }}"
 
+# Codex's system settings, for the environments whose agent is Codex: the
+# folder each one's container has as /etc/codex, read-only. config.toml is
+# Codex's defaults (no background server; the nucleus trusted, since its
+# server starts there) and requirements.toml what a login cannot change (no
+# update check, no background server, hooks on). hooks.json, nucleated's
+# hooks, is written beside them once nucleated knows the environment (the
+# day2 role). Read at a session's start, so a change needs no new image.
+- name: Create each Codex environment's folder of Codex's system settings
+  ansible.builtin.file:
+    path: "{{ nucarium_codex_etc_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop: "{{ environments | selectattr('name', 'in', nucarium_codex_envs) | list }}"
+  loop_control:
+    loop_var: env
+    label: "{{ env.name }}"
+
+- name: Write each Codex environment's Codex settings
+  ansible.builtin.template:
+    src: codex-{{ item.1 }}.j2
+    dest: "{{ nucarium_codex_etc_dir }}/{{ item.1 }}"
+    owner: root
+    group: root
+    mode: "0644"
+  vars:
+    env: "{{ item.0 }}"
+  loop: "{{ environments | selectattr('name', 'in', nucarium_codex_envs) | product(['config.toml', 'requirements.toml']) | list }}"
+  loop_control:
+    label: "{{ item.0.name }}: {{ item.1 }}"
+
+- name: Remove that folder for each environment of another agent
+  ansible.builtin.file:
+    path: "{{ nucarium_codex_etc_dir }}"
+    state: absent
+  loop: "{{ environments | rejectattr('name', 'in', nucarium_codex_envs) | list }}"
+  loop_control:
+    loop_var: env
+    label: "{{ env.name }}"
+
 - name: Remove them for each environment on the host
   ansible.builtin.file:
     path: "{{ env_setup_etc_dir }}/{{ item.0.name }}/{{ item.1 }}"

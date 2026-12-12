@@ -90,6 +90,21 @@
         loop_var: outer
         label: "{{ outer.0.name }}: {{ outer.1 }}"
 
+    # A Codex environment's has .codex too, where Codex reads a folder's own
+    # settings and hooks: empty, and read-only in its container
+    # (nucarium_codex_nucleus_protected), which does not start without it.
+    - name: Create the folder Codex reads in each Codex environment's
+      ansible.builtin.file:
+        path: "{{ env_nucleus }}/{{ outer.1 }}"
+        state: directory
+        mode: "0755"
+      vars:
+        env: "{{ outer.0 }}"
+      loop: "{{ workspace_container_envs | selectattr('name', 'in', nucarium_codex_envs) | product(nucarium_codex_nucleus_protected) | list }}"
+      loop_control:
+        loop_var: outer
+        label: "{{ outer.0.name }}: {{ outer.1 }}"
+
     # nucleate's worktree hooks, at the paths they have in the container.
     # The container's server runs from its own folder (the agent_servers
     # role), so nothing runs these; they are what a session there finds.

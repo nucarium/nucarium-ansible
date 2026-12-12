@@ -5,7 +5,7 @@
 # from. Stops, before anything on the box changes, when one is not a list of
 # names or paths, two folders have the same name, or one is missing or has no
 # SKILL.md. Imported by site.yml and by tests/render.yml; the claude role
-# copies them.
+# copies them. Skills are Claude Code's: a login of another agent gets none.
 - name: Work out each login's skills
   ansible.builtin.set_fact:
     nucarium_env_skills: "{{ nucarium_env_skills | default({}) | combine({env.name: nucarium_these}) }}"
@@ -19,7 +19,7 @@
       + (env.skills | default([], true) if env.skills | default([], true) is sequence and env.skills | default([], true) is not string and env.skills | default([], true) is not mapping else ['(skills is not a list)']) }}
     nucarium_these: >-
       {% set ns = namespace(out=[]) %}
-      {%- for entry in nucarium_entries %}
+      {%- for entry in nucarium_entries if env.name in nucarium_claude_envs %}
         {%- set e = entry | string %}
         {%- set path = (e if '/' in e or e.startswith('~') else (skills_dir | default('~/.claude/skills', true)) ~ '/' ~ e) | expanduser | regex_replace('/+$', '') %}
         {%- if path not in ns.out | map(attribute='path') | list %}

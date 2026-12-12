@@ -10,7 +10,8 @@
 # variable or secret variable, and any other $ in them. Imported by site.yml
 # and by tests/render.yml. The env_setup role gives a container's agent
 # server the list (mcp-servers.json); the workspace role registers it for a
-# login on the host.
+# login on the host. They are Claude Code's: a login of another agent gets
+# none, though its entries are checked all the same.
 - name: Work out each login's MCP servers
   ansible.builtin.set_fact:
     nucarium_env_mcp_servers: "{{ nucarium_env_mcp_servers | default({}) | combine({env.name: nucarium_these}) }}"
@@ -25,7 +26,7 @@
     # The box's, then its own, by name: its own of a name takes the box's place.
     nucarium_these: >-
       {% set ns = namespace(out={}) %}
-      {%- for s in nucarium_box_list + nucarium_own_list if s is mapping and s.name is defined and s.url is defined %}
+      {%- for s in nucarium_box_list + nucarium_own_list if s is mapping and s.name is defined and s.url is defined and env.name in nucarium_claude_envs %}
         {%- set server = {'type': s.get('type', 'http'), 'url': s.url | string} %}
         {%- if s.get('headers') is not none %}{% set server = server | combine({'headers': s.get('headers')}) %}{% endif %}
         {%- set ns.out = ns.out | combine({s.name | string: server}) %}

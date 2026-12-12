@@ -19,6 +19,12 @@ df -h / | tail -1
 # image often has tags in several of these (an environment with no setup
 # script has the base image itself), and podman images lists every tag of
 # each image a filter matches, so each tag is judged by its own name.
+#
+# The image of Codex (localhost/nucarium-codex, one tag per release) is
+# kept the same way. A container whose agent is Codex has it mounted, not
+# as its own image, and podman rmi would take such an image from under a
+# running container: a tag any container was made with is kept until none
+# is, and when the containers cannot be listed none of its tags is touched.
 in_container() {
   [ "$(tr -d '[:space:]' 2> /dev/null < "/etc/nucarium/environments/$1/runtime")" = container ]
 }
@@ -37,12 +43,27 @@ prune_tags() {
       if [ -n "$current" ] && { [ "$ref" = "$repo:current" ] || [ "$id" = "$current" ]; }; then
         continue
       fi
+      if printf '%s\n' "$codex_mounted" | grep -qxF -- "$ref"; then
+        continue
+      fi
       echo "image tag no environment uses: $ref"
       [ "$DRY_RUN" = 1 ] || podman rmi "$ref" > /dev/null 2>&1 || true
     done
 }
 if command -v podman > /dev/null; then
+  # The tags of Codex's image that containers have mounted, as the command
+  # each was made with names them.
+  codex_mounted=
   prune_tags localhost/nucarium-base yes
+  # Only on a box that has built it.
+  if podman image exists localhost/nucarium-codex:current; then
+    if made=$(podman ps --all --quiet | xargs -r podman container inspect --format '{{json .Config.CreateCommand}}'); then
+      codex_mounted=$(printf '%s\n' "$made" | grep -o 'localhost/nucarium-codex:[A-Za-z0-9._-]*' | sort -u)
+      prune_tags localhost/nucarium-codex yes
+    else
+      echo "skipped localhost/nucarium-codex: cannot tell which containers have it mounted"
+    fi
+  fi
   podman images --noheading --filter reference='localhost/nucarium-env-*' --format '{{.Repository}}' |
     grep '^localhost/nucarium-env-[a-z0-9-]*$' | sort -u |
     while read -r repo; do

@@ -4,6 +4,52 @@
 # The names of the environments that run in a container (runtime: container).
 nucarium_container_envs: "{{ environments | selectattr('runtime', 'defined') | selectattr('runtime', 'equalto', 'container') | map(attribute='name') | list }}"
 
+# The agents an environment or a login may name (agent), and for each the
+# folder its login is in: .<this>-<name> in the agent user's home. Without
+# agent, an environment's is Claude Code. Each login is one vendor's account,
+# so an environment has one.
+nucarium_agent_logins:
+  claude-code: claude
+  codex: codex
+nucarium_default_agent: claude-code
+
+# The names of the environments whose agent is Codex, and of the rest,
+# whose agent is Claude Code. What the recipe sets up for one agent's login
+# (its settings, its skills, its server) it sets up for those alone.
+nucarium_codex_envs: "{{ environments | selectattr('agent', 'defined') | selectattr('agent', 'equalto', 'codex') | map(attribute='name') | list }}"
+nucarium_claude_envs: "{{ environments | rejectattr('name', 'in', nucarium_codex_envs) | map(attribute='name') | list }}"
+
+# Where a Codex environment's container has the Codex CLI: the recipe's own
+# image of it, at codex_version (the env_runtime role builds it), mounted
+# read-only at a folder of its own at the root, which nothing in the
+# container can write, rename or mount over. First on that container's PATH.
+nucarium_codex_dir: /codex
+nucarium_codex_image: localhost/nucarium-codex:{{ codex_version }}
+nucarium_codex_current: localhost/nucarium-codex:current
+
+# What a Codex environment's container has as /etc/codex, read-only: the
+# folder codex in the environment's own (/etc/nucarium/environments/<name>),
+# root's. config.toml and requirements.toml (the env_setup role) and
+# hooks.json (the day2 role). Codex reads its system settings there, and a
+# login cannot change them. The loop variable is env.
+nucarium_codex_etc_dir: /etc/nucarium/environments/{{ env.name }}/codex
+
+# How long the path of a Codex login's folder may be. Codex's server listens
+# on a socket in it (app-server-control/app-server-control.sock), and a
+# socket's path holds 107 characters.
+nucarium_codex_home_max: 64
+
+# A Codex environment's container's host name, which the ChatGPT app shows
+# its server under: the box's name, then the environment's. No longer than a
+# host name may be (64 characters), the box's name giving way.
+nucarium_codex_hostname: "{{ inventory_hostname[:63 - (env.name | length)] }}-{{ env.name }}"
+
+# The host Codex's updater asks for, which a Codex environment's proxy
+# refuses in every network and no Codex environment's allowed_hosts may
+# allow, and every entry that would: itself, and a wildcard over it.
+nucarium_codex_updater_host: releases.openai.com
+nucarium_codex_updater_entries: '(?i)^(releases\.openai\.com|\*\.openai\.com|\*\.com)(:[0-9]*)?$'
+
 # The names of the container environments with a Docker-compatible API of
 # their own (docker: true; tasks/check-environments.yml refuses it on the
 # host). Each runs Podman's service inside its container, in a user
@@ -66,6 +112,12 @@ nucarium_repo_bare_flat: "{{ item | basename }}.git"
 # older nucleate_version.
 nucleate_minimum_for_containers: "0.7.0"
 
+# The first release of nucleated that reports a Codex login as Nucarium
+# Watch shows it: it tells a question to the owner from work, and leaves out
+# the hidden session Codex starts to name a task. The playbook refuses an
+# environment whose agent is Codex with an older nucleate_version.
+nucleate_minimum_for_codex: "0.15.0"
+
 # The files at the root of a container environment's own nucleus
 # ({{ agent_home }}/workspace-<name>, which the workspace role makes) that
 # its container gets read-only and does not start without (agent-env-start
@@ -80,6 +132,12 @@ nucarium_nucleus_protected:
   - .mcp.json
   - AGENTS.md
   - CLAUDE.md
+
+# The same, for what only a Codex environment's nucleus has: .codex, where
+# Codex reads a folder's own settings and hooks. Empty, and read-only in the
+# container, since the recipe trusts that folder ahead of time.
+nucarium_codex_nucleus_protected:
+  - .codex
 
 # Where nucleate checks a new worktree out before it moves it into its
 # session, from the nucleus's root (checkouts in its config). On the host,

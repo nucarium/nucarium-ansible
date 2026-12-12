@@ -38,6 +38,10 @@ env_runtime_base_tag: >-
 env_runtime_base_ref: "{{ env_runtime_base_image }}:{{ env_runtime_base_tag }}"
 env_runtime_base_current: "{{ env_runtime_base_image }}:current"
 
+# The Codex image's build folder on the box (tasks/codex.yml), beside the
+# base image's.
+env_runtime_codex_build_dir: "{{ agent_home }}/.local/share/nucarium/codex-build"
+
 # What gitconfig.j2 writes: the box's Git identity and the GitHub App's
 # credential helper, which every container environment uses but one with a
 # GitHub identity of its own (github on the environment), whose task gives

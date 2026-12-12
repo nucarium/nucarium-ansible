@@ -116,8 +116,21 @@ github_app_token_permissions:
 #               configuration. Left out, it is ~/.claude in the agent user's
 #               home, which is right for the first login. A second login
 #               needs its own, for example /home/agent/.claude-second.
+#   agent       Which agent the login is: claude-code or codex. Left out,
+#               it is claude-code. A Codex login runs Codex's own server,
+#               which the ChatGPT phone app reaches. It needs runtime:
+#               container and a config_dir of its own named
+#               .codex-<something>, for example /home/agent/.codex-second,
+#               and is signed in with ChatGPT: a login with an API key
+#               cannot be reached from a phone, and gets no server. Codex
+#               is the release the recipe pins (codex_version, below), and
+#               does not update itself. Setting it needs
+#               `--tags env_runtime,env_setup,claude,workspace,agent_servers,day2`;
+#               the closing message of the playbook says how to sign in and
+#               pair a phone.
 #   capacity    The most sessions this environment runs at once. Left out,
-#               it is 12, which suits 64 GB.
+#               it is 12, which suits 64 GB. Claude Code's: a Codex login
+#               has none.
 #   allowed_tools  Claude Code permission rules its sessions may use without
 #               asking, one per line, on top of nucleate's MCP server, which
 #               every environment has: an MCP server's tools
@@ -127,7 +140,9 @@ github_app_token_permissions:
 #               the permissions.allow of the login's settings.json, which a
 #               session cannot change; the deny rules there still win, and
 #               on the host the sandbox still holds. Changing it needs
-#               `--tags claude`; new sessions have it.
+#               `--tags claude`; new sessions have it. This, skills and
+#               mcp_servers are Claude Code's: a Codex login gets none of
+#               them.
 #   skills      Skills its login gets on top of the box's (skills, below),
 #               in the same form: a name in skills_dir, or a path.
 #   mcp_servers MCP servers its login gets on top of the box's
@@ -179,12 +194,18 @@ github_app_token_permissions:
 #                  them: even with none, it can still fetch a page once a
 #                  permission prompt is approved. In a container it governs
 #                  everything in it, through the environment's proxy;
-#                  Claude Code's own hosts are always reachable, and the
-#                  box itself never is, by its address or by a name.
+#                  its agent's own hosts are always reachable (Claude
+#                  Code's, or for a Codex login chatgpt.com and
+#                  auth.openai.com), and the box itself never is, by its
+#                  address or by a name. A Codex login reaches
+#                  releases.openai.com in no network, since only Codex's
+#                  updater asks for it, and its allowed_hosts may not allow
+#                  it.
 #   allowed_hosts  More hosts for limited, one per line, on top of that
 #                  list. A leading *. matches every subdomain.
 #   variables      NAME: value lines, set in every new session of the
-#                  environment. Not secret: anything in this file can be read
+#                  environment (for a Codex login, from its server's next
+#                  start). Not secret: anything in this file can be read
 #                  by the agents. Quote every value ("3.10", "0755", "true"):
 #                  unquoted, YAML changes them, so the playbook refuses them.
 #   secret_variables  Names of variables whose values are secret, one per
@@ -419,12 +440,15 @@ mcp_servers: []
 #             secret_variables, github, start_script, docker,
 #             allowed_tools, skills and mcp_servers, with the same meaning
 #             and the same rules.
-#   logins    The Claude logins. Each has a name, a capacity if not 12, and
-#             setups: the setups it joins, at least one.
+#   logins    The logins. Each has a name, a capacity if not 12, and
+#             setups: the setups it joins, at least one. One with agent:
+#             codex is a Codex login, as above: its setups run in
+#             containers, and it has no capacity.
 #
 # Each pair is a whole environment: its own agent server, its own config_dir
-# (/home/agent/.claude-<setup>-<login>), its own sign-in, which the closing
-# message lists, and its own environment in Watch. In a container it also
+# (/home/agent/.claude-<setup>-<login>, or .codex-<setup>-<login> for a
+# Codex login), its own sign-in, which the closing message lists, and its
+# own environment in Watch. In a container it also
 # has its own nucleus, image and proxy. Every pair is a server that runs all
 # the time, so give each login a capacity that fits the box. A name may be at
 # most 48 characters: shorten the setup's or the login's if a pair's is
@@ -570,12 +594,13 @@ grub_password_required: true
 # ---------------------------------------------------------------------------
 
 # The versions of the tools the box installs (nucleate and nucleated, Go,
-# Node, Playwright, Chrome for Testing, Gradle and nvm) are the recipe's own,
-# in roles/pins/defaults/main.yml, and move with each release of it. To hold
-# one, or move it ahead, set it here under the same name: nucleate_version
-# with nucleate_sha256 and nucleate_sha256_aarch64 (the SHA-256 of each Linux
-# archive on its release page), playwright_version, or node_version (22 or
-# 24). The playbook says, as it starts, which ones you hold back.
+# Node, Playwright, Chrome for Testing, Gradle, nvm and, for a Codex login,
+# Codex) are the recipe's own, in roles/pins/defaults/main.yml, and move
+# with each release of it. To hold one, or move it ahead, set it here under
+# the same name: nucleate_version with nucleate_sha256 and
+# nucleate_sha256_aarch64 (the SHA-256 of each Linux archive on its release
+# page), playwright_version, node_version (22 or 24) or codex_version. The
+# playbook says, as it starts, which ones you hold back.
 
 # For testing a build of your own: the path, on your workstation, of a
 # .tar.gz holding the two binaries, nucleate and nucleated, at its top level.

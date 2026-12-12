@@ -1,0 +1,83 @@
+---
+# nucleated's hooks for each environment whose agent is Codex, as the hooks
+# file Codex reads: what `nucleated hooks print` writes for the environment,
+# from the daemon's configuration, which names it. Asked as the agent user,
+# whose program nucleated is; written as root, in the folder the
+# environment's container has as /etc/codex, read-only (the env_setup role
+# makes it), beside the setting that keeps hooks on: a login can neither
+# change nor silence them, and Codex runs them without asking its owner to
+# review them. A dry run has not written the configuration that names a new
+# environment, and writes nothing here either.
+- name: Each Codex environment's hooks
+  vars:
+    # nucleated prints its hook by name alone, which a container would look
+    # for along its PATH, where a session can put a program of that name
+    # ahead of the box's. Written with the box's own copy by its full path,
+    # which the container has read-only, as a Claude Code login's hooks name
+    # it. One result of `nucleated hooks print` is item.
+    day2_codex_hooks_text: >-
+      {{ item.stdout | from_json | to_nice_json
+      | replace('"command": "nucleated hook ', '"command": "' ~ day2_nucleated ~ ' hook ') }}
+    day2_codex_hook_commands: "{{ day2_codex_hooks_text | regex_findall('\"command\": \"([^\"]*)\"') }}"
+  block:
+    - name: Ask nucleated for each Codex environment's hooks
+      become: true
+      become_user: "{{ agent_user }}"
+      ansible.builtin.command:
+        argv: ["{{ day2_nucleated }}", hooks, print, --env, "{{ env.name }}"]
+      environment:
+        NUCLEATED_CONFIG: "{{ day2_nucleated_config_file }}"
+      loop: "{{ environments | selectattr('name', 'in', nucarium_codex_envs) | list }}"
+      loop_control:
+        loop_var: env
+        label: "{{ env.name }}"
+      register: day2_codex_hooks
+      check_mode: false
+      changed_when: false
+      failed_when: day2_codex_hooks.rc != 0 and not ansible_check_mode
+
+    - name: Check each hook can name the box's own nucleated
+      ansible.builtin.assert:
+        that:
+          - day2_codex_hook_commands | length > 0
+          - day2_codex_hook_commands | reject('match', (day2_nucleated | regex_escape) ~ ' hook ') | list == []
+        fail_msg: >-
+          nucleated's hooks for environment {{ item.env.name }} do not each
+          run `nucleated hook`, so the recipe cannot name the box's own
+          nucleated in them: {{ item.stdout }}
+        quiet: true
+      loop: "{{ day2_codex_hooks.results }}"
+      loop_control:
+        label: "{{ item.env.name }}"
+      when: item.rc == 0
+
+    - name: Write each Codex environment's hooks where its container reads them
+      become: true
+      ansible.builtin.copy:
+        content: "{{ day2_codex_hooks_text }}\n"
+        dest: "{{ nucarium_codex_etc_dir }}/hooks.json"
+        mode: "0644"
+      vars:
+        env: "{{ item.env }}"
+      loop: "{{ day2_codex_hooks.results }}"
+      loop_control:
+        label: "{{ item.env.name }}"
+      register: day2_codex_hooks_written
+      when: item.rc == 0
+
+    # A container does not start without its hooks, and its unit gives up
+    # after a few tries. An image whose build ended between this run writing
+    # the unit and writing the hooks has used them up; forgotten, so the
+    # unit starts when it is next asked to.
+    - name: Forget the failed starts of each unit whose hooks are new
+      become: true
+      become_user: "{{ agent_user }}"
+      ansible.builtin.command:
+        argv: [systemctl, --user, reset-failed, "agent-env-{{ item.item.env.name }}.service"]
+      environment:
+        XDG_RUNTIME_DIR: /run/user/{{ agent_uid }}
+      loop: "{{ day2_codex_hooks_written.results | selectattr('changed') | list }}"
+      loop_control:
+        label: "{{ item.item.env.name }}"
+      changed_when: false
+      failed_when: false

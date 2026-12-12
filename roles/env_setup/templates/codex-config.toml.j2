@@ -1,0 +1,15 @@
+# Codex's system defaults in environment {{ env.name }}: /etc/codex/config.toml in
+# its container, read-only there. Written by the Nucarium box recipe from
+# group_vars/all.yml; the next run rewrites this file. The login's own
+# settings are in its CODEX_HOME, which the recipe never writes.
+
+# No background server: it copies the tool into the login's folder and
+# updates it there.
+[features]
+daemon_auto_start = false
+
+# The folder the server starts in, where a session started from a phone
+# runs: trusted ahead of time, so that no session waits for an answer nobody
+# is there to give.
+[projects.{{ env_nucleus | to_json }}]
+trust_level = "trusted"

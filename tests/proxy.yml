@@ -5,12 +5,14 @@
 # to show their networks cannot be confused. Nothing connects to a box.
 #
 #   ansible-playbook tests/proxy.yml
+#   ansible-playbook tests/proxy.yml -e @tests/codex-networks.yml
 - name: Render the proxy and network files locally
   hosts: boxes
   connection: local
   gather_facts: false
   become: false
   vars_files:
+    - ../vars/runtime.yml
     - ../roles/claude/vars/main.yml
     - ../roles/env_runtime/vars/proxy.yml
   vars:
@@ -91,15 +93,17 @@
 
     # limited reaches what a host-mode sandbox would: the cloud list, the
     # box's extra hosts and the environment's own. none and full list
-    # nothing (full allows every host by its mode). Claude Code's own hosts
-    # are there in every mode.
+    # nothing (full allows every host by its mode). Its agent's own hosts
+    # are there in every mode: Claude Code's, or Codex's and none of Claude
+    # Code's.
     - name: Check each environment's rules
       ansible.builtin.assert:
         that:
           - render_rules.keys() | sort == ['allow', 'always', 'mode']
           - render_rules.mode == env.network
-          - render_rules.always == env_runtime_proxy_claude_hosts
-          - "['api.anthropic.com', 'claude.ai', 'platform.claude.com'] | difference(render_rules.always) | length == 0"
+          - render_rules.always == (render_codex_hosts if env.agent | default('') == 'codex' else env_runtime_proxy_claude_hosts)
+          - env.agent | default('') == 'codex' or ['api.anthropic.com', 'claude.ai', 'platform.claude.com'] | difference(render_rules.always) | length == 0
+          - env.agent | default('') != 'codex' or render_rules.always | intersect(env_runtime_proxy_claude_hosts) == []
           - env.network == 'limited' or render_rules.allow == []
           - env.network != 'limited' or claude_cloud_allowed_domains | difference(render_rules.allow) | length == 0
           - env.network != 'limited' or ['extra.example.com'] | difference(render_rules.allow) | length == 0
@@ -107,10 +111,51 @@
           - env.network != 'limited' or render_rules.allow | length == render_rules.allow | unique | length
           - "'*' not in render_rules.allow"
         quiet: true
+      vars:
+        render_codex_hosts: [chatgpt.com, auth.openai.com]
       loop: "{{ env_runtime_proxy_environments }}"
       loop_control:
         loop_var: env
         label: "{{ env.name }}"
+
+    # What the proxy itself makes of each Codex environment's rules: it
+    # reaches the two hosts a ChatGPT login needs. Claude Code's hosts are
+    # no longer its own: it reaches one only as limited reaches any host on
+    # the cloud list, and full every host. The host only Codex's updater
+    # asks for is on no list; full, which has no list, is refused it by the
+    # proxy's unit (Check each proxy, below).
+    - name: Ask the proxy what each Codex environment reaches
+      ansible.builtin.command:
+        argv:
+          - "{{ ansible_playbook_python }}"
+          - -c
+          - |
+            import json, sys
+            sys.path.insert(0, sys.argv[1])
+            import nucarium_proxy
+            rules = nucarium_proxy.parse_rules(open(sys.argv[2]).read())
+            print(json.dumps({host: nucarium_proxy.allowed(rules, host, 443) for host in sys.argv[3:]}))
+          - "{{ env_runtime_proxy_src }}"
+          - "{{ render_dir }}/{{ env.name }}.rules.json"
+          - chatgpt.com
+          - auth.openai.com
+          - releases.openai.com
+          - api.anthropic.com
+      register: render_codex_reach
+      changed_when: false
+      loop: "{{ env_runtime_proxy_environments | selectattr('agent', 'defined') | selectattr('agent', 'equalto', 'codex') | list }}"
+      loop_control:
+        loop_var: env
+        label: "{{ env.name }}"
+
+    - name: Check each reaches Codex's hosts and not its updater's
+      ansible.builtin.assert:
+        that:
+          - "item.stdout | from_json == {'chatgpt.com': true, 'auth.openai.com': true, 'releases.openai.com': item.env.network == 'full', 'api.anthropic.com': item.env.network != 'none'}"
+        quiet: true
+      loop: "{{ render_codex_reach.results }}"
+      loop_control:
+        label: "{{ item.env.name }}"
 
     # The box's addresses, every one the facts name, once each, for every
     # mode: in their own file, never in the rules, whose changes build the
@@ -190,6 +235,10 @@
           - render_lines | select('match', '(PublishPort|ExposeHostPort|Network=host)') | list == []
           - "('Volume=/etc/nucarium/proxy/' ~ env.name ~ ':/etc/nucarium-proxy:ro') in render_lines"
           - "'ReadOnly=true' in render_lines"
+          # A Codex environment's proxy is told its updater's host is at
+          # loopback, which the proxy connects to in no mode
+          # (tests/test_nucarium_proxy.py); no other proxy is told anything.
+          - render_lines | select('match', 'PodmanArgs=') | list == (['PodmanArgs=--add-host=releases.openai.com:127.0.0.1'] if env.agent | default('') == 'codex' else [])
           - "'Restart=always' in render_lines"
           - render_lines.index('Slice=agents.slice') > render_lines.index('[Service]')
           - "'WantedBy=default.target' in render_lines"

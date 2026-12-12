@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Whether a container environment's agent server is running, asked inside
+# its container:
+#
+#   podman exec agent-env-<name> /usr/local/lib/nucarium/agent-env-alive
+#
+# Exit 0 when it is, 1 when it is not; nothing is printed. nucleated runs
+# this, as the environment's check, for an environment whose unit does not
+# say (the day2 role writes it for one whose agent is Codex): that
+# container stays up while its login is not signed in, with no server in it,
+# so its unit is active then and the server is not there.
+#
+# The server is the process in its tmux pane (agent-env-hold starts it
+# there) or a child of that one, and is told by the word its agent starts it
+# with, as an argument of its own. The script that waits to start it has no
+# such argument.
+set -u
+name="${AGENT_SERVER_NAME:?set by the unit}"
+case "${AGENT_SERVER_AGENT:-}" in
+  codex) word=app-server ;;
+  *) exit 1 ;;
+esac
+
+pane=$(tmux -L "agent-$name" display-message -p -t "$name" '#{pane_pid}' 2> /dev/null) || exit 1
+case "$pane" in '' | *[!0-9]*) exit 1 ;; esac
+for pid in "$pane" $(pgrep -P "$pane"); do
+  if tr '\0' '\n' 2> /dev/null < "/proc/$pid/cmdline" | grep -qx -- "$word"; then
+    exit 0
+  fi
+done
+exit 1

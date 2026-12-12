@@ -1,0 +1,20 @@
+---
+# The networks of tests/codex.yml's environments, for tests/proxy.yml, in
+# place of its own list: a Claude login and a Codex login with the same
+# network and hosts, whose rules differ only in their agent's own hosts, a
+# Codex login that reaches nothing else, and one that reaches every host
+# but its updater's.
+env_runtime_proxy_environments:
+  - name: work-alice
+    network: limited
+    allowed_hosts: [api.example.com]
+  - name: work-carol
+    agent: codex
+    network: limited
+    allowed_hosts: [api.example.com]
+  - name: quiet-carol
+    agent: codex
+    network: none
+  - name: open-carol
+    agent: codex
+    network: full

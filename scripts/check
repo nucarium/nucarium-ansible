@@ -16,6 +16,8 @@ shell_files="
   roles/agent_servers/files/agent-env-start
   roles/agent_servers/files/agent-env-hold
   roles/agent_servers/files/agent-env-docker
+  roles/agent_servers/files/agent-env-codex
+  roles/agent_servers/files/agent-env-alive
   roles/claude/files/session-env.sh
   roles/day2/files/agent-gc
   roles/env_setup/files/nucarium-env-setup
@@ -82,6 +84,20 @@ echo "and with the secrets in secrets.setups"
 ansible-playbook site.yml --list-tasks --tags claude,env_setup | grep -q 'Make one environment for each setup a login joins'
 echo "a run with --tags makes them too"
 
+echo "== a Codex login: its container's unit and mounts, Codex's settings, and nucleated's entry"
+# Logins of both agents in one setup, and a Codex login that reaches nothing
+# but its agent's own hosts.
+ansible-playbook tests/render.yml -e @tests/codex.yml -e @tests/codex-expected.yml
+# A Codex environment written by hand, the only one on the box.
+ansible-playbook tests/render.yml -e '{"environments": [{"name": "second", "agent": "codex", "runtime": "container", "config_dir": "/home/agent/.codex-second"}],
+  "render_expected_container_envs": ["second"], "render_expected_codex_envs": ["second"]}' > /dev/null
+echo "and written by hand"
+# The same beside a Claude login on the host, whose sessions may not read
+# the Codex login's sign-in.
+ansible-playbook tests/render.yml -e '{"environments": [{"name": "main"}, {"name": "second", "agent": "codex", "runtime": "container", "config_dir": "/home/agent/.codex-second"}],
+  "render_expected_container_envs": ["second"], "render_expected_codex_envs": ["second"]}' > /dev/null
+echo "and beside a Claude login on the host"
+
 echo "== each architecture gets its own nucleate archive, checked against its own pin"
 for machine in x86_64 aarch64; do
   ansible-playbook tests/render.yml -e nucarium_machine=$machine > /dev/null
@@ -94,9 +110,11 @@ for machine in x86_64 aarch64; do
 done
 
 echo "== render the container environments' networks and proxies"
+# A Codex login's first: the unit tests below read the last render.
+ansible-playbook tests/proxy.yml -e @tests/codex-networks.yml
 ansible-playbook tests/proxy.yml
 
-echo "== the proxy's decisions, agent-env-start's refusals and the token minter's requests"
+echo "== the proxy's decisions, agent-env-start's refusals, Codex's server and the token minter's requests"
 python3 -m unittest discover -s tests -p 'test_*.py'
 
 echo "== refuse environments the recipe cannot set up"
@@ -353,6 +371,36 @@ refuse_setups 'secrets.environments holds values, which logins and setups do not
 # The keys tasks/expand-setups.yml adds are never written by hand.
 refuse 'keys the recipe does not know: setup' '{"name": "main", "setup": "acme"}'
 refuse 'its name is 50 characters long, and may be at most 48' '{"name": "an-environment-whose-name-is-far-too-long-to-fit-x"}'
+
+# The agent of a login. The first release of nucleate that reports a Codex
+# login as Watch shows it is the one these are tried with.
+codex='"name": "second", "agent": "codex", "runtime": "container", "config_dir": "/home/agent/.codex-second"'
+refuse 'agent is "other", and must be claude-code or codex' '{"name": "main", "agent": "other"}'
+refuse 'agent is "[' '{"name": "main", "agent": ["codex"]}'
+refuse 'agent is codex, which needs runtime: container, and runtime is host' '{"name": "second", "agent": "codex", "config_dir": "/home/agent/.codex-second"}' 0.15.0
+refuse 'agent is codex, which needs nucleate 0.15.0 or later, and nucleate_version is 0.14.0' "{$codex}" 0.14.0
+refuse "capacity is how many sessions Claude Code's server holds, and agent is codex: delete capacity" "{$codex, \"capacity\": 4}" 0.15.0
+refuse 'runtime is container, whose config_dir must be a folder of its own named .codex-<something>' '{"name": "second", "agent": "codex", "runtime": "container", "config_dir": "/home/agent/.claude-second"}' 0.15.0
+refuse 'runtime is container, which needs a config_dir of its own, such as /home/agent/.codex-second' '{"name": "second", "agent": "codex", "runtime": "container"}' 0.15.0
+refuse 'runtime is container, whose config_dir must be a folder of its own named .claude-<something>' '{"name": "second", "runtime": "container", "config_dir": "/home/agent/.codex-second"}'
+refuse "config_dir is 65 characters long, and Codex keeps its server's socket in it, which allows 64" '{"name": "second", "agent": "codex", "runtime": "container", "config_dir": "/home/agent/.codex-a-folder-whose-path-is-one-character-over-long"}' 0.15.0
+# The host only Codex's updater asks for, however a list would allow it.
+refuse "allowed_hosts allows releases.openai.com with releases.openai.com, which Codex's updater asks for" "{$codex, \"allowed_hosts\": [\"api.example.com\", \"releases.openai.com\"]}" 0.15.0
+refuse "allowed_hosts allows releases.openai.com with *.openai.com, *.com:443, which Codex's updater asks for" "{$codex, \"allowed_hosts\": [\"*.openai.com\", \"*.com:443\"]}" 0.15.0
+refuse_setups "sandbox_extra_allowed_domains allows releases.openai.com with *.openai.com, which Codex's updater asks for, and network is limited" "{\"environments\": [{$codex}], \"sandbox_extra_allowed_domains\": [\"*.openai.com\"]}"
+# With network: none the box's extra hosts are not reached, so they stand.
+ansible-playbook tests/render.yml -e "{\"environments\": [{$codex, \"network\": \"none\"}], \"sandbox_extra_allowed_domains\": [\"*.openai.com\"],
+  \"render_expected_container_envs\": [\"second\"], \"render_expected_codex_envs\": [\"second\"]}" > /dev/null
+echo "and a Codex login with network: none takes the box's extra hosts as they are"
+# A Claude login may reach that host: it is no updater of its own.
+ansible-playbook tests/render.yml -e '{"environments": [{"name": "main", "allowed_hosts": ["releases.openai.com"]}]}' > /dev/null
+echo "and a Claude login may list it"
+# On logins and setups: agent is a login's, and its rules are the pair's.
+carol='{"name": "carol", "agent": "codex", "setups": ["acme"]}'
+refuse_setups 'setup acme: it has keys a setup does not take: agent' "{\"setups\": [{\"name\": \"acme\", \"runtime\": \"container\", \"agent\": \"codex\"}], \"logins\": [$alice]}"
+refuse_setups 'setup acme, login carol (environment acme-carol): agent is codex, which needs runtime: container, and runtime is host' "{\"setups\": [{\"name\": \"acme\"}], \"logins\": [$carol]}"
+refuse_setups "setup acme, login carol (environment acme-carol): capacity is how many sessions Claude Code's server holds, and agent is codex: delete capacity" "{\"setups\": [$acme], \"logins\": [{\"name\": \"carol\", \"agent\": \"codex\", \"capacity\": 4, \"setups\": [\"acme\"]}]}"
+refuse_setups 'setup acme, login carol (environment acme-carol): agent is "other", and must be claude-code or codex' "{\"setups\": [$acme], \"logins\": [{\"name\": \"carol\", \"agent\": \"other\", \"setups\": [\"acme\"]}]}"
 
 # A login a container environment has used is never used on the host again.
 logins=out/render-logins

@@ -37,6 +37,10 @@
           mode: "0755"
         - name: agent-env-docker
           mode: "0755"
+        - name: agent-env-codex
+          mode: "0755"
+        - name: agent-env-alive
+          mode: "0755"
       loop_control:
         label: "{{ item.name }}"
 
