@@ -249,6 +249,13 @@ AddDevice=/dev/net/tun
 # their own permissions: the box's global and network settings stay
 # read-only, and so do the kernel's memory and timers.
 Unmask=/proc/*
+{% elif env_agent == 'codex' %}
+# A Codex login keeps SETFCAP too. Codex runs every command of a session in
+# a user namespace of its own (its bundled bubblewrap), and mapping the
+# container's root into it needs SETFCAP (Linux 5.12 and later). Without it
+# no command starts: "bwrap: setting up uid map: Operation not permitted".
+# File capabilities do nothing here, as with docker: true.
+DropCapability=AUDIT_WRITE MKNOD NET_RAW SETPCAP SYS_CHROOT
 {% else %}
 DropCapability=AUDIT_WRITE MKNOD NET_RAW SETFCAP SETPCAP SYS_CHROOT
 {% endif %}

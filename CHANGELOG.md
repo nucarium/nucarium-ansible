@@ -4,6 +4,23 @@ Every change to the settings in `group_vars/all.yml` and `inventory.ini` is
 listed here, because the installer at `nucarium.sh` and your own copy of those
 two files both depend on their names.
 
+## Commands in a Codex session
+
+This entry has no version number of its own: the release that carries it is
+numbered when it is published.
+
+A session of a Codex login could run no command, unless its environment had
+`docker: true`: Codex's sandbox stopped with "bwrap: setting up uid map:
+Operation not permitted". Now it can.
+
+No setting is added, renamed or removed.
+
+### Roles and tags
+
+| Role | What changed |
+|---|---|
+| `agent_servers` | A Codex environment's container keeps the `SETFCAP` capability, as one with `docker: true` does. Run `--tags agent_servers`, then restart each Codex environment's server once: `systemctl --user restart agent-env-<name>.service`. |
+
 ## An agent for each login, with Codex
 
 This entry has no version number of its own: the release that carries it is
