@@ -1019,9 +1019,12 @@
             ('ExecStartPre=/usr/local/lib/nucarium/agent-env-start ' ~ env.name ~ ' ' ~ render_nucleus ~ ' %t/agent-env-' ~ env.name ~ '.volumes '
             ~ env.config_dir ~ ' codex /etc/nucarium/environments/' ~ env.name ~ '/codex localhost/nucarium-codex:' ~ codex_version) in render_lines
           - "'NoNewPrivileges=true' in render_lines"
+          # A Codex login keeps SETFCAP with or without docker: true. Codex
+          # runs every command of a session in a user namespace of its own,
+          # and without SETFCAP none of them starts.
           - render_lines | select('match', 'DropCapability=') | list | length == 1
           - render_lines | select('match', 'DropCapability=') | first | split('=') | last | split(' ') | sort
-            == ['AUDIT_WRITE', 'MKNOD', 'NET_RAW'] + ([] if env_docker else ['SETFCAP']) + ['SETPCAP', 'SYS_CHROOT']
+            == ['AUDIT_WRITE', 'MKNOD', 'NET_RAW', 'SETPCAP', 'SYS_CHROOT']
           - render_lines | select('match', 'AddDevice=') | list == (['AddDevice=/dev/net/tun'] if env_docker else [])
           - render_lines | select('match', 'Unmask=') | list == (['Unmask=/proc/*'] if env_docker else [])
           - render_lines | select('match', '(Mask|SeccompProfile|SecurityLabel[A-Za-z]*|GIDMap|UIDMap|UserNS|Sysctl)=') | list == []

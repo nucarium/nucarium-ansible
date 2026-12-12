@@ -554,6 +554,7 @@ In one whose agent is Codex, also:
 podman exec agent-env-main codex login status              # is it signed in, and how
 podman exec -it agent-env-main codex remote-control pair   # a code for another phone
 podman exec agent-env-main /usr/local/lib/nucarium/agent-env-alive && echo up   # what nucleated asks
+podman exec agent-env-main codex sandbox -- true && echo ok   # can a session run a command
 podman images localhost/nucarium-codex                     # Codex's image; one tag per release
 ```
 
@@ -585,8 +586,8 @@ environment, and `<box-ip>` an address of the box. Steps 1 and 7 are as
 `<env>`, from the Claude app.
 
 1. The box and the container. Expect `1`, a profile that is loaded, the
-   container's capabilities `00000000800004fb` (a container without
-   `docker` has `00000000000004fb`), and `true`:
+   container's capabilities `00000000800004fb` (a Claude Code container
+   without `docker` has `00000000000004fb`), and `true`:
 
    ```bash
    sysctl -n kernel.apparmor_restrict_unprivileged_userns
